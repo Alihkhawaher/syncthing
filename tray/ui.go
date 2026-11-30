@@ -286,7 +286,7 @@ func (u *UI) sidebar(gtx C, snap Snapshot, pg page) D {
 						layout.Rigid(func(gtx C) D {
 							return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 								layout.Rigid(bold(lbl(th, 17, "Syncthing", cText)).Layout),
-								layout.Rigid(lbl(th, 11, "Tray", cFaint).Layout),
+								layout.Rigid(lbl(th, 11, "Tray "+version, cFaint).Layout),
 							)
 						}),
 					)

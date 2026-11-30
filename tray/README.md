@@ -96,6 +96,10 @@ Settings are kept per PC name because the project folder itself is synced betwee
 writes only its own folder, so there is nothing to conflict. The Syncthing ignore lines are
 `/syncthing/bin` and `/syncthing/local/*/logs` (in the synced folder's `.stignore`, on both PCs).
 
+From a [release](https://github.com/Alihkhawaher/syncthing/releases): extract the zip into the folder
+that should hold everything and run `sttray.exe install` there; to update, extract the new zip over it
+and install again. The window's sidebar shows the version (`Tray v2.1.7-win.1`; `dev` for a local build).
+
 ```
 bin\sttray.exe install     # first time, or to update after a build
 bin\sttray.exe uninstall   # --purge also removes this PC's local\<PC> folder

@@ -1,0 +1,133 @@
+# Makes a release of this fork on GitHub: builds syncthing.exe and sttray.exe stamped with the
+# version, zips them, tags main and publishes the release with that version's CHANGELOG.md section.
+#
+#   pwsh -File release-fork.ps1 -Version v2.1.7-win.2            # build, tag, publish
+#   pwsh -File release-fork.ps1 -Version v2.1.7-win.2 -DryRun    # build and show the notes only
+#
+# Before running: add "## <version> (<date>)" with its changes to CHANGELOG.md, commit and push.
+# Needs Go, a MinGW gcc (CGO for SQLite) and the GitHub CLI signed in. Output: bin\release\<version>\.
+param(
+    [Parameter(Mandatory)] [string] $Version,
+    [switch] $DryRun
+)
+$ErrorActionPreference = 'Stop'
+Set-Location $PSScriptRoot
+
+if ($Version -notmatch '^v\d+\.\d+\.\d+-win\.\d+$') {
+    throw "Version must look like v2.1.7-win.1 (upstream release, then -win.<n>), got '$Version'"
+}
+
+$gh = 'C:\Program Files\GitHub CLI\gh.exe'
+if (-not (Test-Path $gh)) { $gh = 'gh' }
+
+function Invoke-Checked {
+    param([string] $What, [scriptblock] $Run)
+    $out = & $Run 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "$What failed:`n$($out -join "`n")" }
+    $out
+}
+
+# --- the changelog section is required ---
+$lines = Get-Content CHANGELOG.md -Encoding utf8
+$start = -1
+for ($i = 0; $i -lt $lines.Count; $i++) {
+    if ($lines[$i] -match "^## $([regex]::Escape($Version))(\s|$)") { $start = $i; break }
+}
+if ($start -lt 0) { throw "CHANGELOG.md has no '## $Version' section: write what changed first." }
+$end = $lines.Count
+for ($i = $start + 1; $i -lt $lines.Count; $i++) {
+    if ($lines[$i] -match '^## ') { $end = $i; break }
+}
+$section = ($lines[($start + 1)..($end - 1)] -join "`n").Trim()
+if (-not $section) { throw "The '## $Version' section in CHANGELOG.md is empty." }
+
+# --- the tree must be exactly what is on GitHub's main ---
+$branch = (Invoke-Checked 'git branch' { git rev-parse --abbrev-ref HEAD }).Trim()
+if ($branch -ne 'main') { throw "Releases are made from main, not '$branch'." }
+if (Invoke-Checked 'git status' { git status --porcelain --untracked-files=no }) {
+    throw 'Uncommitted changes: commit and push them first.'
+}
+Invoke-Checked 'git fetch' { git fetch -q origin main --tags } | Out-Null
+$head = (git rev-parse HEAD).Trim()
+if ($head -ne (git rev-parse origin/main).Trim()) { throw 'main is not the same as origin/main: push (or pull) first.' }
+if (git tag -l $Version) { throw "Tag $Version already exists." }
+
+# --- build ---
+$out = Join-Path $PSScriptRoot "bin\release\$Version"
+New-Item -ItemType Directory -Force $out | Out-Null
+Get-ChildItem $out | Remove-Item -Force
+
+Write-Host "Building syncthing.exe $Version ..."
+$env:CGO_ENABLED = '1'
+$env:VERSION = $Version
+try {
+    Invoke-Checked 'syncthing build' { go run build.go -no-upgrade build syncthing } | Out-Null
+} finally {
+    Remove-Item Env:VERSION
+}
+Move-Item -Force syncthing.exe (Join-Path $out 'syncthing.exe')
+$stver = (& (Join-Path $out 'syncthing.exe') --version) -join ' '
+if ($stver -notmatch [regex]::Escape($Version)) { throw "syncthing.exe reports '$stver', not $Version" }
+
+Write-Host "Building sttray.exe $Version ..."
+Invoke-Checked 'sttray build' {
+    go build -C tray -trimpath -ldflags "-H windowsgui -s -w -X main.version=$Version" -o (Join-Path $out 'sttray.exe') .
+} | Out-Null
+
+Copy-Item LICENSE, CHANGELOG.md $out
+@"
+Syncthing (Windows fork) $Version with Syncthing Tray
+https://github.com/Alihkhawaher/syncthing
+
+Install
+  1. Extract this zip into the folder that should hold the programs and settings,
+     for example C:\Programs\Syncthing.
+  2. Run:  sttray.exe install
+     It copies both programs into bin\, keeps this PC's settings in local\<PC name>\,
+     adds Syncthing Tray to your start-up list (no admin rights) and starts it.
+     If SyncTrayzor is running, it is closed and its start-up is turned off.
+
+Update: extract the new zip over the old one and run  sttray.exe install  again.
+Remove: bin\sttray.exe uninstall   (--purge also removes this PC's settings and logs)
+
+Syncthing's own configuration and database (%LOCALAPPDATA%\Syncthing) are never touched.
+The programs are not code-signed: Windows SmartScreen may ask once ("More info", "Run anyway").
+What changed: CHANGELOG.md
+"@ | Set-Content (Join-Path $out 'README.txt') -Encoding utf8
+
+$zip = Join-Path $out "syncthing-tray-$Version-windows-amd64.zip"
+Compress-Archive -Path (Join-Path $out '*') -DestinationPath $zip -CompressionLevel Optimal
+$sums = Join-Path $out 'sha256sums.txt'
+Get-ChildItem $out -File | Where-Object Name -in 'syncthing.exe', 'sttray.exe', (Split-Path $zip -Leaf) |
+    ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name } |
+    Set-Content $sums -Encoding ascii
+
+$notes = @"
+$section
+
+---
+
+**Download** ``syncthing-tray-$Version-windows-amd64.zip`` (Windows 10 1709 or later, 64-bit), extract it
+into the folder that should hold the programs and settings, and run ``sttray.exe install``. To update,
+extract the new zip over the old one and run ``sttray.exe install`` again. Details:
+[tray/README.md](https://github.com/Alihkhawaher/syncthing/blob/$Version/tray/README.md#install-and-uninstall).
+
+Built from ``$($head.Substring(0, 10))`` on Syncthing $($Version -replace '-win\.\d+$', ''). Checksums: ``sha256sums.txt``.
+The programs are not code-signed, so SmartScreen may ask once.
+"@
+$notesFile = Join-Path $out 'notes.md'
+Set-Content $notesFile $notes -Encoding utf8
+
+if ($DryRun) {
+    Write-Host "`nDry run: built in $out; nothing tagged or published. Release notes:`n"
+    Write-Host $notes
+    return
+}
+
+Invoke-Checked 'git tag' { git tag -a $Version -m "Syncthing fork $Version" } | Out-Null
+Invoke-Checked 'git push tag' { git push -q origin $Version } | Out-Null
+Invoke-Checked 'gh release create' {
+    & $gh release create $Version $zip $sums --repo Alihkhawaher/syncthing --verify-tag --latest `
+        --title "$Version" --notes-file $notesFile
+} | Out-Null
+Write-Host "Published: https://github.com/Alihkhawaher/syncthing/releases/tag/$Version"

@@ -109,6 +109,18 @@ go build -trimpath -ldflags "-H windowsgui -s -w" -o ..\bin\sttray.exe .
 It starts Syncthing with `STUSNJOURNAL=1` and a two-core cap by default. See
 [tray/README.md](tray/README.md#install-and-uninstall).
 
+## Releases
+
+Versions are `v<Syncthing release>-win.<n>` (e.g. `v2.1.7-win.1`), published on
+[GitHub Releases](https://github.com/Alihkhawaher/syncthing/releases) as one zip with `syncthing.exe`,
+`sttray.exe` and the changelog. Each release's notes are its section of [CHANGELOG.md](CHANGELOG.md).
+
+To make one: add `## <version> (<date>)` with what changed to `CHANGELOG.md`, commit and push to `main`,
+then run `pwsh -File release-fork.ps1 -Version <version>` (`-DryRun` builds and shows the notes without
+publishing). It refuses without a changelog section, with uncommitted changes, or if `main` differs from
+GitHub; it builds both programs stamped with the version (into `bin\release\<version>\`), tags `main`
+and publishes the release with checksums.
+
 ## Background
 
 Upstream has discussed this for years without implementing it, mainly over portability and trust in

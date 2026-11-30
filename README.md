@@ -37,6 +37,10 @@ day, and installs into one folder with `sttray.exe install`.
 
 Screenshots show made-up data (`sttray.exe --demo`).
 
+**Download:** [Releases](https://github.com/Alihkhawaher/syncthing/releases) (Windows 10 1709 or later,
+64-bit): extract the zip and run `sttray.exe install`. What changed in each version:
+[CHANGELOG.md](CHANGELOG.md).
+
 **Read more:** [FORK.md](FORK.md) (what changed and why, building) ·
 [tray/README.md](tray/README.md) (the tray app, install, settings).
 

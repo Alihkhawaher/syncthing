@@ -25,6 +25,10 @@ var pageNames = map[string]page{
 	"overview": pageOverview, "conflicts": pageConflicts, "activity": pageActivity, "settings": pageSettings,
 }
 
+// version is the fork's release (e.g. v2.1.7-win.1), set at build time with
+// -ldflags "-X main.version=..." by release-fork.ps1; "dev" otherwise.
+var version = "dev"
+
 func main() {
 	if runSetup(os.Args[1:]) {
 		return
@@ -57,7 +61,7 @@ func main() {
 		log.SetOutput(io.MultiWriter(f))
 	}
 	log.SetFlags(log.LstdFlags)
-	log.Println("sttray starting")
+	log.Println("sttray", version, "starting")
 
 	a := newTrayApp(loadSettings())
 	go a.run()
