@@ -102,10 +102,15 @@ func (s *folderDB) AllLocalFilesWithBlocksHash(h []byte) (iter.Seq[db.FileMetada
 }
 
 func (s *folderDB) AllLocalConflictFiles() (iter.Seq[db.FileMetadata], func() error) {
+	// Scan the names once with a plain substring test (instr is cheaper
+	// than LIKE, which folds case), then look each match up through the
+	// files_device_name index. CROSS JOIN fixes that order in SQLite; the
+	// other order walks every local file.
 	return iterStructs[db.FileMetadata](s.stmt(`
-		SELECT f.sequence, n.name, f.type, f.modified as modnanos, f.size, f.deleted, f.local_flags as localflags FROM files f
-		INNER JOIN file_names n ON f.name_idx = n.idx
-		WHERE f.device_idx = {{.LocalDeviceIdx}} AND f.deleted = 0 AND n.name LIKE '%.sync-conflict-%'
+		SELECT f.sequence, n.name, f.type, f.modified as modnanos, f.size, f.deleted, f.local_flags as localflags
+		FROM file_names n CROSS JOIN files f
+		WHERE instr(n.name, '.sync-conflict-') > 0
+			AND f.device_idx = {{.LocalDeviceIdx}} AND f.name_idx = n.idx AND f.deleted = 0
 		ORDER BY n.name
 	`).Queryx())
 }

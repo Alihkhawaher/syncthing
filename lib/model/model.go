@@ -2168,14 +2168,7 @@ func (m *model) CurrentGlobalFile(folder string, file string) (protocol.FileInfo
 	return m.sdb.GetGlobalFile(folder, file)
 }
 
-func (m *model) ConflictFiles(folder string) ([]db.FileMetadata, error) {
-	var out []db.FileMetadata
-	it, errFn := m.sdb.AllLocalConflictFiles(folder)
-	for fm := range it {
-		out = append(out, fm)
-	}
-	return out, errFn()
-}
+// ConflictFiles: see model_conflicts.go.
 
 // Connection returns if we are connected to the given device.
 func (m *model) ConnectedTo(deviceID protocol.DeviceID) bool {

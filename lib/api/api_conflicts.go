@@ -52,6 +52,9 @@ type conflictEntry struct {
 	OriginalExists   bool      `json:"originalExists"`
 	OriginalSize     int64     `json:"originalSize"`
 	OriginalModified time.Time `json:"originalModified"`
+	// OriginalModifiedBy names the device that last changed the current
+	// file: the side that won. Device/DeviceName are the side that lost.
+	OriginalModifiedBy string `json:"originalModifiedBy"`
 }
 
 // parseConflictName splits a conflict copy's name into its original name,
@@ -103,6 +106,7 @@ func (s *service) folderConflicts(fcfg config.FolderConfiguration) ([]conflictEn
 		}
 		if of, found, err := s.model.CurrentFolderFile(fcfg.ID, orig); err == nil && found && !of.IsDeleted() {
 			e.OriginalExists, e.OriginalSize, e.OriginalModified = true, of.Size, of.ModTime()
+			e.OriginalModifiedBy = s.deviceNameForShort(of.ModifiedBy.String())
 		}
 		out = append(out, e)
 	}

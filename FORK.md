@@ -1,6 +1,13 @@
 # This fork
 
-Syncthing v2.1.7 with two Windows changes, on branch `usn-journal`. Everything else is upstream.
+Syncthing v2.1.7 with Windows changes and a native tray app, on branch `usn-journal`. Everything else is
+upstream.
+
+1. NTFS change journal: no full folder walk at start-up, no watcher overflows.
+2. Low I/O and memory priority, not just low CPU priority.
+3. A conflicts API: list, compare and resolve conflict copies straight from the index.
+4. **Syncthing Tray** (`tray/`): a light native tray app replacing SyncTrayzor. See
+   [tray/README.md](tray/README.md).
 
 ## 1. NTFS change journal (opt in: `STUSNJOURNAL=1`)
 
@@ -39,6 +46,27 @@ Not `PROCESS_MODE_BACKGROUND_BEGIN`: its very-low I/O priority is throttled even
 150k-file scan ran at 0.15 cores and 140 reads/s with the disk 98% idle).
 Code: `lib/osutil/lowprio_windows.go`.
 
+## 3. Conflicts API
+
+Conflict copies (`<name>.sync-conflict-<date>-<time>-<device>.<ext>`) are listed from the index with one
+query, instead of walking the folder on disk the way SyncTrayzor's conflict resolver does:
+
+| Endpoint | What it does |
+|---|---|
+| `GET /rest/db/conflicts[?folder=ID]` | Every conflict copy: original path, conflict time, which device's version lost (ID and name), size and modification time of both versions. |
+| `GET /rest/db/conflicts/content?folder=ID&file=F` | The bytes of a conflict copy or its original (first 4 MiB), for comparing. Any other file is refused. |
+| `POST /rest/db/conflicts/resolve` | `{"folder":ID,"items":[{"conflict":F,"action":A}]}` with `keep-original` (conflict copy to the Recycle Bin), `keep-conflict` (original to the Recycle Bin, the copy takes its name) or `keep-both` (copy renamed `<name> (from <device> <date>)<ext>`). The touched paths are rescanned at once. |
+
+Nothing is ever deleted permanently: if the Recycle Bin is not available, the item fails.
+Code: `lib/api/api_conflicts.go`, `internal/db/sqlite/folderdb_local.go` (`AllLocalConflictFiles`),
+`lib/osutil/trash_windows.go`.
+
+## 4. Syncthing Tray
+
+A native Windows tray app in Go (Gio, no embedded browser), in `tray/` with its own module. It runs
+Syncthing, shows its state in the notification area, notifies about conflicts and errors, and resolves
+conflicts with a side-by-side comparison. Details, settings and screenshots: [tray/README.md](tray/README.md).
+
 ## Building (Windows)
 
 Go 1.26+ and a MinGW gcc (CGO for SQLite):
@@ -48,9 +76,17 @@ set CGO_ENABLED=1
 go run build.go -no-upgrade build syncthing
 ```
 
-`-no-upgrade` stops the binary replacing itself with an upstream release. With SyncTrayzor, point
-"Syncthing path" at the built `syncthing.exe`, turn off its Syncthing auto-upgrade, and add
-`STUSNJOURNAL=1` to its Syncthing environment variables.
+`-no-upgrade` stops the binary replacing itself with an upstream release.
+
+The tray (no C compiler needed):
+
+```
+cd tray
+go build -trimpath -ldflags "-H windowsgui -s -w" -o sttray.exe .
+```
+
+Put `sttray.exe` and the fork's `syncthing.exe` in one folder and run `sttray.exe`; it starts Syncthing
+with `STUSNJOURNAL=1` and a two-core cap by default.
 
 ## Background
 
