@@ -30,6 +30,10 @@ func (f *BasicFilesystem) Watch(name string, ignore Matcher, ctx context.Context
 		return nil, nil, err
 	}
 
+	if outChan, errChan, ok := f.tryUSNWatch(ctx, name, roots, ignore); ok {
+		return outChan, errChan, nil
+	}
+
 	outChan := make(chan Event)
 	backendChan := make(chan notify.EventInfo, backendBuffer)
 

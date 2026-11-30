@@ -251,7 +251,11 @@ func (f *folder) Serve(ctx context.Context) error {
 
 		case fsEvents := <-f.watchChan:
 			f.sl.DebugContext(ctx, "Scan due to watcher")
+			scanStart := time.Now()
 			err = f.scanSubdirs(ctx, fsEvents)
+			if err == nil {
+				f.saveUSNSafeCursor(scanStart)
+			}
 
 		case <-f.restartWatchChan:
 			f.sl.DebugContext(ctx, "Restart watcher")
@@ -1012,7 +1016,12 @@ loop:
 }
 
 func (f *folder) scanTimerFired(ctx context.Context) error {
-	err := f.scanSubdirs(ctx, nil)
+	var err error
+	if fs.USNEnabled() {
+		err = f.scanTimerFiredUSN(ctx)
+	} else {
+		err = f.scanSubdirs(ctx, nil)
+	}
 
 	select {
 	case <-f.initialScanFinished:
