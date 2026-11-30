@@ -103,11 +103,11 @@ func pickPath(title, okLabel, start string, folders bool) (string, error) {
 
 	var opts uint32
 	dlg.call(vtGetOptions, uintptr(unsafe.Pointer(&opts)))
-	opts |= fosForceFileSystem | fosPathMustExist | fosNoChangeDir | fosNoDereferenceLinks
+	opts |= fosForceFileSystem | fosPathMustExist | fosNoChangeDir
 	if folders {
 		opts |= fosPickFolders
 	} else {
-		opts |= fosFileMustExist
+		opts |= fosFileMustExist | fosNoDereferenceLinks // a shortcut itself, not its target
 	}
 	dlg.call(vtSetOptions, uintptr(opts))
 	if t, err := windows.UTF16PtrFromString(title); err == nil {

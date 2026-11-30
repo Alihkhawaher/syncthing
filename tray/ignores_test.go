@@ -260,3 +260,20 @@ func TestFlagsEditable(t *testing.T) {
 		t.Error("ordinary pattern should be toggleable")
 	}
 }
+
+func TestEscapeAfterIncludeIsFine(t *testing.T) {
+	// Syncthing counts only the file's own patterns before #escape.
+	if p := listProblems(parseIgnoreLines([]string{"#include common.txt", "#escape=^", "*.tmp"})); len(p) != 0 {
+		t.Fatalf("unexpected %v", p)
+	}
+}
+
+func TestShadowedOnlyWhenReallyDead(t *testing.T) {
+	// "/foo" decides only the top-level foo; "!foo" still applies to sub/foo.
+	if j := shadowedBy(parseIgnoreLines([]string{"/foo", "x", "!foo"}), 2); j != -1 {
+		t.Errorf("unrooted exception under a rooted line reported dead (%d)", j)
+	}
+	if j := shadowedBy(parseIgnoreLines([]string{"foo", "!foo"}), 1); j != 0 {
+		t.Errorf("exception under the same unrooted line: got %d, want 0", j)
+	}
+}

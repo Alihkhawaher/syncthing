@@ -274,7 +274,7 @@ func listProblems(ls []ignoreLine) map[int]string {
 			out[i] = p
 		}
 		switch l.Kind {
-		case ignPattern, ignInclude:
+		case ignPattern:
 			seenPattern = true
 		case ignEscape:
 			if _, ok := parseEscapeLine(l.Raw); !ok {
@@ -382,9 +382,9 @@ func describeName(n string) string {
 	case strings.HasPrefix(n, "*.") && !hasGlob(n[1:]):
 		return "anything ending in “" + literal(n[1:]) + "”"
 	case strings.HasPrefix(n, "*") && strings.HasSuffix(n, "*") && len(n) > 2 && !hasGlob(n[1:len(n)-1]):
-		return "anything with “" + n[1:len(n)-1] + "” in its name"
+		return "anything with “" + literal(n[1:len(n)-1]) + "” in its name"
 	case strings.HasSuffix(n, "*") && !hasGlob(n[:len(n)-1]):
-		return "anything starting with “" + n[:len(n)-1] + "”"
+		return "anything starting with “" + literal(n[:len(n)-1]) + "”"
 	case strings.HasPrefix(n, "*") && !hasGlob(n[1:]):
 		return "anything ending in “" + n[1:] + "”"
 	}
@@ -663,10 +663,20 @@ func shadowedBy(ls []ignoreLine, i int) int {
 	if l.Kind != ignPattern || !l.Exclude || hasGlob(l.Pattern) {
 		return -1
 	}
-	p := strings.TrimSuffix(strings.TrimSuffix(strings.TrimPrefix(strings.ReplaceAll(l.Pattern, `\`, "/"), "/"), "/**"), "/")
+	raw := strings.ReplaceAll(l.Pattern, `\`, "/")
+	rooted := strings.HasPrefix(raw, "/")
+	p := strings.TrimSuffix(strings.TrimSuffix(strings.TrimPrefix(raw, "/"), "/**"), "/")
 	if p == "" || strings.HasPrefix(p, "**/") {
 		return -1
 	}
 	j, _ := matchIgnore(ls[:i], literal(p))
+	if j < 0 || rooted {
+		return j
+	}
+	// An exception that matches at any depth is only dead if the deciding
+	// line also matches at any depth.
+	if strings.HasPrefix(strings.ReplaceAll(ls[j].Pattern, `\`, "/"), "/") {
+		return -1
+	}
 	return j
 }

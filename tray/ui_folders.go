@@ -581,13 +581,18 @@ func (p *foldersPage) acceptDialog(gtx C, u *UI, snap Snapshot) {
 	canOK := !a.busy && (a.existing != nil || (a.ready && clash == "" && path != ""))
 	if a.ok.Clicked(gtx) && canOK {
 		a.busy = true
+		// For a folder already synced here no path is used; if it vanished
+		// meanwhile, Accept refuses rather than make one somewhere unseen.
+		acceptPath := path
+		if a.existing != nil {
+			acceptPath = ""
+		}
 		pf, base, name, dev := a.p, a.base, a.p.Name(), a.devName
-		existing := false
 		api := p.api(u)
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
-			wasExisting, err := api.Accept(ctx, pf, path, base)
+			wasExisting, err := api.Accept(ctx, pf, acceptPath, base)
 			post(func() {
 				a.busy = false
 				if err != nil {
@@ -595,7 +600,7 @@ func (p *foldersPage) acceptDialog(gtx C, u *UI, snap Snapshot) {
 					return
 				}
 				a.open = false
-				if existing || wasExisting {
+				if wasExisting {
 					p.setMsg("“"+name+"” is now shared with "+dev+" too.", false)
 				} else {
 					p.setMsg("Accepted “"+name+"” from "+dev+". It is being synced into "+path+".", false)

@@ -672,11 +672,13 @@ func (e *folderEditor) doSave(u *UI, snap Snapshot, force bool) {
 		// Apply the user's change to the folder as it is now, so a change
 		// made elsewhere while the form was open is kept.
 		var patch map[string]any
+		patched := false
 		cur, err := api.Settings(ctx, orig.ID)
 		if err == nil {
 			patch = rebasePatch(orig, f, cur)
 			if len(patch) > 0 {
 				err = api.Patch(ctx, orig.ID, patch)
+				patched = err == nil
 			}
 		}
 		var saved *IgnoreFile
@@ -724,7 +726,7 @@ func (e *folderEditor) doSave(u *UI, snap Snapshot, force bool) {
 			switch {
 			case err != nil:
 				e.msg, e.msgErr = "Could not save: "+err.Error(), true
-				if len(patch) > 0 && ignDirty {
+				if patched && ignDirty {
 					e.msg += " (The other settings were saved.)"
 				}
 			case conflict:

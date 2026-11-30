@@ -104,7 +104,11 @@ func (l liveFolders) Add(ctx context.Context, f FolderSettings, ignores []string
 		note = "The folder already has an ignore file Syncthing can't read; it was left as it is (see its Ignore list)."
 	case len(normIgnore(cur.Lines)) > 0:
 		merged, n := addIgnoreLines(parseIgnoreLines(cur.Lines), want)
-		if n > 0 {
+		if n > 0 && len(listProblems(merged)) > len(listProblems(parseIgnoreLines(cur.Lines))) {
+			// The new lines don't fit after the existing ones (an #escape
+			// line must come first): keep the existing list as it is.
+			note = "The folder already had an ignore list; it was kept as it is (your new lines could not be added to it; add them in its Ignore list)."
+		} else if n > 0 {
 			if _, err := c.SetIgnores(ctx, f.ID, ignoreLinesText(merged)); err != nil {
 				return "", partial("its ignore list could not be saved", err)
 			}
