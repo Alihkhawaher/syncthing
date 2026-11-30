@@ -98,6 +98,14 @@ func (s *service) folderConflicts(fcfg config.FolderConfiguration) ([]conflictEn
 		if !ok {
 			continue
 		}
+		// The index lags behind the disk until the next scan of that path
+		// (a full scan can take many minutes): don't list copies that are
+		// already gone, e.g. just resolved.
+		if abs, err := folderAbs(fcfg, fm.Name); err != nil {
+			continue
+		} else if _, err := os.Lstat(abs); errors.Is(err, os.ErrNotExist) {
+			continue
+		}
 		e := conflictEntry{
 			Folder: fcfg.ID, FolderLabel: fcfg.Label,
 			Conflict: fm.Name, Original: orig, Time: at,
