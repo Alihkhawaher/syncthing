@@ -386,7 +386,7 @@ func describeName(n string) string {
 	case strings.HasSuffix(n, "*") && !hasGlob(n[:len(n)-1]):
 		return "anything starting with “" + literal(n[:len(n)-1]) + "”"
 	case strings.HasPrefix(n, "*") && !hasGlob(n[1:]):
-		return "anything ending in “" + n[1:] + "”"
+		return "anything ending in “" + literal(n[1:]) + "”"
 	}
 	return "names like “" + n + "”"
 }

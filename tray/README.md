@@ -216,7 +216,9 @@ No C compiler needed.
 `sttray-demo.exe` (so its window can be told apart from a running tray), run
 `sttray-demo.exe --demo --show=<page>`, then
 `tools\screenshot.ps1 -Out docs\screenshots\<page>.png -Class sttray-demo.exe`. The icon sheet:
-`STTRAY_ICONS_OUT=docs\screenshots\icons.png go test -run IconSheet .`
+`STTRAY_ICONS_OUT=docs\screenshots\icons.png go test -run IconSheet .` The Folders and Ignore list
+pictures can also be drawn off screen (no window needed, e.g. while the desktop isn't drawn over
+Remote Desktop): `STTRAY_SHOTS_OUT=docs\screenshots go test -run FolderScreenshots .`
 
 ## How it stays light
 
