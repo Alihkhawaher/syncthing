@@ -7,9 +7,11 @@ import (
 
 func TestShortLocation(t *testing.T) {
 	for _, c := range []struct{ folder, dir, want string }{
-		{`D:\Developments`, `Tools\connectors\data\gateway\`, `Developments  ›  …\connectors\data\gateway`},
-		{`D:\Developments`, `Tools\notify\data\`, `Developments  ›  Tools\notify\data`},
-		{`D:\Developments`, ``, `Developments`},
+		{`D:\Developments`, `Tools\connectors\data\gateway\`, `D:\Developments  ›  …\connectors\data\gateway`},
+		{`D:\Developments`, `Tools\notify\data\`, `D:\Developments  ›  Tools\notify\data`},
+		{`D:\Developments`, ``, `D:\Developments`},
+		{`D:\Google Drive\Clients`, ``, `D:\…\Clients`},
+		{`D:\`, `x\`, `D:\  ›  x`},
 		{`Projects`, `clients\acme\`, `Projects  ›  clients\acme`},
 	} {
 		if got := shortLocation(c.folder, c.dir); got != c.want {

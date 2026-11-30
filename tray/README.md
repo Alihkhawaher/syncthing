@@ -64,10 +64,13 @@ Nothing is ever deleted. "Set aside" moves the file to the folder's
 move never replaces an existing file, "use other version" undoes itself if it can't finish, and if a
 file changed after you looked at it, nothing happens to it and you're told to look again.
 
-**Activity.** What changed recently, as a table (time, status, file, location) grouped into the last
-5 minutes, the last hour and earlier. Filters: all, from other devices, changed on this PC, problems
-(with counts). Repeated events for one file within two minutes are one row (×2). A file that couldn't
-sync is highlighted with its reason.
+**Activity.** What changed recently, as a table (time, status icon, file, location) grouped into the
+last 5 minutes, the last hour and earlier. The icon: ↓ from another device, ↑ changed on this PC, ×
+deleted, ! couldn't sync. Location starts at the synced folder with its drive (`D:\Projects › clients\acme`).
+Hover a row for the full path and the status in words; click it to show the file in Explorer (or its
+folder, if the file is gone). Filters: all, from other devices, changed on this PC, problems (with
+counts). Repeated events for one file within two minutes are one row (×2). A file that couldn't sync is
+highlighted with its reason.
 
 ![Activity](docs/screenshots/activity.png)
 

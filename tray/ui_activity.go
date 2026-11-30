@@ -4,11 +4,13 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"gioui.org/layout"
+	"gioui.org/op"
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
@@ -50,6 +52,58 @@ type activityPage struct {
 	list    widget.List
 	filter  actFilter
 	filters [4]widget.Clickable
+	rowClk  map[string]*widget.Clickable // per file: click opens it in Explorer
+}
+
+func (r actRow) key() string { return r.folder + "\x00" + r.path }
+
+func (p *activityPage) clickable(k string) *widget.Clickable {
+	if p.rowClk == nil {
+		p.rowClk = map[string]*widget.Clickable{}
+	}
+	c := p.rowClk[k]
+	if c == nil {
+		c = &widget.Clickable{}
+		p.rowClk[k] = c
+	}
+	return c
+}
+
+// fullPath is the row's file on disk: the folder's path (looked up by the
+// folder name the event carried) plus the relative path.
+func fullPath(snap Snapshot, r actRow) string {
+	if root := activityRoot(snap, r.folder); root != "" {
+		return filepath.Join(root, filepath.FromSlash(r.path))
+	}
+	return ""
+}
+
+// activityRoot is the folder's path on disk, looked up by the name or ID the
+// event carried; "" if unknown.
+func activityRoot(snap Snapshot, folder string) string {
+	for _, f := range snap.Folders {
+		if f.Name() == folder || f.ID == folder {
+			return f.Path
+		}
+	}
+	return ""
+}
+
+// reveal opens Explorer at the file, or at its folder if it is gone.
+func reveal(p string) {
+	if p == "" {
+		return
+	}
+	if _, err := os.Stat(p); err == nil {
+		_ = revealInExplorer(p)
+		return
+	}
+	for d := filepath.Dir(p); d != filepath.Dir(d); d = filepath.Dir(d) {
+		if _, err := os.Stat(d); err == nil {
+			_ = openPath(d)
+			return
+		}
+	}
 }
 
 func classify(a Activity) (actKind, bool) {
@@ -67,7 +121,7 @@ func classify(a Activity) (actKind, bool) {
 func activityRows(acts []Activity) []actRow {
 	var rows []actRow
 	last := map[string]int{} // folder+path -> index in rows
-	for _, a := range acts {  // oldest first
+	for _, a := range acts { // oldest first
 		kind, deleted := classify(a)
 		key := a.Folder + "\x00" + a.Path
 		if i, ok := last[key]; ok && a.Time.Sub(rows[i].time) < 2*time.Minute {
@@ -154,9 +208,19 @@ func (p *activityPage) layout(gtx C, u *UI, snap Snapshot) D {
 		}
 	}
 	var rows []actRow
+	live := map[string]bool{}
 	for _, r := range all {
+		live[r.key()] = true
 		if p.filter.keep(r) {
 			rows = append(rows, r)
+		}
+		if c := p.rowClk[r.key()]; c != nil && c.Clicked(gtx) {
+			go reveal(fullPath(snap, r))
+		}
+	}
+	for k := range p.rowClk {
+		if !live[k] {
+			delete(p.rowClk, k)
 		}
 	}
 
@@ -202,7 +266,12 @@ func (p *activityPage) layout(gtx C, u *UI, snap Snapshot) D {
 							if it.header != "" {
 								return sectionRow(gtx, th, it.header)
 							}
-							return activityRow(gtx, th, it.row, i)
+							r := it.row
+							root := activityRoot(snap, r.folder)
+							if root == "" {
+								root = r.folder
+							}
+							return activityRow(gtx, th, r, i, p.clickable(r.key()), root, fullPath(snap, r))
 						})
 					}),
 				)
@@ -255,25 +324,37 @@ func (p *activityPage) filterBar(gtx C, u *UI, counts [4]int) D {
 	return layout.Flex{Alignment: layout.Middle}.Layout(gtx, children...)
 }
 
-// Table columns: Time and Status fixed, File and Location share the rest.
+// Table columns: Time and the status icon fixed, File and Location share the
+// rest.
 const (
-	colTimeDp   = 64
-	colStatusDp = 196
+	colTimeDp   = 60
+	colStatusDp = 18
 	colFileFlex = 0.45
 	colLocFlex  = 0.55
 	rowPadX     = 14
 	cellText    = 12 // sp; a dense table: many rows fit
 )
 
-// shortFolder is a folder's short name: its label, or the last element of
-// the label when the label is just the folder's path (D:\Developments).
+// shortFolder is a folder's short name: its label, or, when the label is the
+// folder's path, the drive and the last element (D:\Developments,
+// D:\…\Clients).
 func shortFolder(name string) string {
-	if strings.ContainsAny(name, `:\/`) {
-		if b := filepath.Base(strings.TrimRight(name, `\/`)); b != "" && b != "." && b != `\` {
-			return b
-		}
+	if !strings.ContainsAny(name, `:\/`) {
+		return name
 	}
-	return name
+	p := strings.TrimRight(name, `\/`)
+	vol := filepath.VolumeName(p)
+	b := filepath.Base(p)
+	if b == "" || b == "." || b == `\` || b == vol {
+		return name
+	}
+	if vol == "" {
+		return b
+	}
+	if rest := strings.Trim(p[len(vol):], `\/`); rest == b {
+		return vol + `\` + b
+	}
+	return vol + `\…\` + b
 }
 
 // shortLocation keeps the useful end of a path: the folder's short name and
@@ -304,9 +385,9 @@ func tableCells(gtx C, timeW, statusW, fileW, locW layout.Widget) D {
 	return layout.Inset{Left: rowPadX, Right: rowPadX}.Layout(gtx, func(gtx C) D {
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 			fixed(colTimeDp, timeW),
-			gap,
+			layout.Rigid(layout.Spacer{Width: 6}.Layout),
 			fixed(colStatusDp, statusW),
-			gap,
+			layout.Rigid(layout.Spacer{Width: 8}.Layout),
 			layout.Flexed(colFileFlex, fileW),
 			gap,
 			layout.Flexed(colLocFlex, locW),
@@ -317,7 +398,7 @@ func tableCells(gtx C, timeW, statusW, fileW, locW layout.Widget) D {
 func tableHeader(gtx C, th *material.Theme) D {
 	h := func(t string) layout.Widget { return bold(lbl(th, 10.5, t, cFaint)).Layout }
 	dims := layout.Inset{Top: 10, Bottom: 8}.Layout(gtx, func(gtx C) D {
-		return tableCells(gtx, h("TIME"), h("STATUS"), h("FILE"), h("LOCATION"))
+		return tableCells(gtx, h("TIME"), h(""), h("FILE"), h("LOCATION"))
 	})
 	fillRect(gtx, cBorder, image.Pt(gtx.Constraints.Max.X, gtx.Dp(1)), 0)
 	return D{Size: image.Pt(dims.Size.X, dims.Size.Y+gtx.Dp(1))}
@@ -328,10 +409,36 @@ func sectionRow(gtx C, th *material.Theme, title string) D {
 		bold(lbl(th, 11, title, cMuted)).Layout)
 }
 
-func activityRow(gtx C, th *material.Theme, r actRow, i int) D {
+// glyph is the status icon's symbol.
+func (r actRow) glyph() string {
+	switch {
+	case r.kind == actProblem:
+		return "!"
+	case r.deleted:
+		return "×"
+	case r.kind == actLocal:
+		return "↑"
+	}
+	return "↓"
+}
+
+// statusIcon is a small tinted disc with the status glyph.
+func statusIcon(gtx C, th *material.Theme, r actRow, col color.NRGBA) D {
+	s := gtx.Dp(colStatusDp)
+	fillRect(gtx, col, image.Pt(s, s), s/2)
+	gtx.Constraints = layout.Exact(image.Pt(s, s))
+	layout.Center.Layout(gtx, bold(lbl(th, 12, r.glyph(), cCard)).Layout)
+	return D{Size: image.Pt(s, s)}
+}
+
+// activityRow is one table row. Clicking it shows the file in Explorer;
+// hovering shows the full path, the status in words and any error. root is
+// the folder's path on disk (its label if unknown), so Location starts with
+// the drive.
+func activityRow(gtx C, th *material.Theme, r actRow, i int, clk *widget.Clickable, root, full string) D {
 	status, col := r.status()
 	dir, base := filepath.Split(r.path)
-	loc := shortLocation(r.folder, dir)
+	loc := shortLocation(root, dir)
 	if r.count > 1 {
 		base += fmt.Sprintf("   ×%d", r.count)
 	}
@@ -342,30 +449,63 @@ func activityRow(gtx C, th *material.Theme, r actRow, i int) D {
 	case i%2 == 0:
 		bg = tint(cCardHi, cCard, 0.5)
 	}
-	return boxFull(gtx, bg, 0, 0, func(gtx C) D {
-		return layout.Inset{Top: 4, Bottom: 4}.Layout(gtx, func(gtx C) D {
-			return tableCells(gtx,
-				lbl(th, cellText, r.time.Local().Format("15:04:05"), cFaint).Layout,
-				func(gtx C) D {
-					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-						layout.Rigid(func(gtx C) D { return dot(gtx, col, 7) }),
-						layout.Rigid(layout.Spacer{Width: 8}.Layout),
-						layout.Flexed(1, oneLine(lbl(th, cellText, status, col)).Layout),
-					)
-				},
-				func(gtx C) D {
-					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-						layout.Rigid(oneLine(lbl(th, cellText, base, cText)).Layout),
-						layout.Rigid(func(gtx C) D {
-							if r.err == "" {
-								return D{}
-							}
-							return oneLine(lbl(th, 11, r.err, rgb(0xFCA5A5))).Layout(gtx)
-						}),
-					)
-				},
-				oneLine(lbl(th, cellText, loc, cMuted)).Layout,
-			)
+	if clk.Hovered() {
+		bg = tint(cCardHi, cCard, 0.9)
+	}
+	dims := clk.Layout(gtx, func(gtx C) D {
+		return boxFull(gtx, bg, 0, 0, func(gtx C) D {
+			return layout.Inset{Top: 4, Bottom: 4}.Layout(gtx, func(gtx C) D {
+				return tableCells(gtx,
+					lbl(th, cellText, r.time.Local().Format("15:04:05"), cFaint).Layout,
+					func(gtx C) D { return statusIcon(gtx, th, r, col) },
+					func(gtx C) D {
+						return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+							layout.Rigid(oneLine(lbl(th, cellText, base, cText)).Layout),
+							layout.Rigid(func(gtx C) D {
+								if r.err == "" {
+									return D{}
+								}
+								return oneLine(lbl(th, 11, r.err, rgb(0xFCA5A5))).Layout(gtx)
+							}),
+						)
+					},
+					oneLine(lbl(th, cellText, loc, cMuted)).Layout,
+				)
+			})
 		})
 	})
+	if clk.Hovered() {
+		rowTooltip(gtx, th, dims.Size, status, col, full, r.err)
+	}
+	return dims
+}
+
+// rowTooltip draws, above everything else, a box under the row with the full
+// path, the status in words and any error.
+func rowTooltip(gtx C, th *material.Theme, row image.Point, status string, col color.NRGBA, full, errText string) {
+	if full == "" {
+		return
+	}
+	macro := op.Record(gtx.Ops)
+	tgtx := gtx
+	tgtx.Constraints.Min = image.Point{}
+	tgtx.Constraints.Max.X = row.X - 2*gtx.Dp(rowPadX)
+	box(tgtx, cSidebar, 6, 8, func(gtx C) D {
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(lbl(th, cellText, full, cText).Layout),
+			layout.Rigid(layout.Spacer{Height: 3}.Layout),
+			layout.Rigid(lbl(th, 11, status+"  ·  click to show in Explorer", col).Layout),
+			layout.Rigid(func(gtx C) D {
+				if errText == "" {
+					return D{}
+				}
+				return lbl(th, 11, errText, rgb(0xFCA5A5)).Layout(gtx)
+			}),
+		)
+	})
+	call := macro.Stop()
+	m := op.Record(gtx.Ops)
+	op.Offset(image.Pt(gtx.Dp(rowPadX+colTimeDp+6), row.Y)).Add(gtx.Ops)
+	call.Add(gtx.Ops)
+	op.Defer(gtx.Ops, m.Stop())
 }
