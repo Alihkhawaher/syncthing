@@ -5,6 +5,19 @@ import (
 	"time"
 )
 
+func TestShortLocation(t *testing.T) {
+	for _, c := range []struct{ folder, dir, want string }{
+		{`D:\Developments`, `Tools\connectors\data\gateway\`, `Developments  ›  …\connectors\data\gateway`},
+		{`D:\Developments`, `Tools\notify\data\`, `Developments  ›  Tools\notify\data`},
+		{`D:\Developments`, ``, `Developments`},
+		{`Projects`, `clients\acme\`, `Projects  ›  clients\acme`},
+	} {
+		if got := shortLocation(c.folder, c.dir); got != c.want {
+			t.Errorf("%s + %s: got %q, want %q", c.folder, c.dir, got, c.want)
+		}
+	}
+}
+
 func TestActivityRowsMerge(t *testing.T) {
 	t0 := time.Date(2026, 11, 30, 19, 0, 0, 0, time.UTC)
 	acts := []Activity{

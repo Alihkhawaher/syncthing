@@ -257,12 +257,39 @@ func (p *activityPage) filterBar(gtx C, u *UI, counts [4]int) D {
 
 // Table columns: Time and Status fixed, File and Location share the rest.
 const (
-	colTimeDp   = 92
-	colStatusDp = 230
+	colTimeDp   = 64
+	colStatusDp = 196
 	colFileFlex = 0.45
 	colLocFlex  = 0.55
-	rowPadX     = 16
+	rowPadX     = 14
+	cellText    = 12 // sp; a dense table: many rows fit
 )
+
+// shortFolder is a folder's short name: its label, or the last element of
+// the label when the label is just the folder's path (D:\Developments).
+func shortFolder(name string) string {
+	if strings.ContainsAny(name, `:\/`) {
+		if b := filepath.Base(strings.TrimRight(name, `\/`)); b != "" && b != "." && b != `\` {
+			return b
+		}
+	}
+	return name
+}
+
+// shortLocation keeps the useful end of a path: the folder's short name and
+// at most the last three directory levels.
+func shortLocation(folder, dir string) string {
+	loc := shortFolder(folder)
+	d := strings.Trim(dir, `\/`)
+	if d == "" {
+		return loc
+	}
+	parts := strings.FieldsFunc(d, func(r rune) bool { return r == '\\' || r == '/' })
+	if len(parts) > 3 {
+		parts = append([]string{"…"}, parts[len(parts)-3:]...)
+	}
+	return loc + "  ›  " + strings.Join(parts, `\`)
+}
 
 // tableCells lays out the four cells of a row (header or data) with the
 // shared column widths, so every row lines up.
@@ -273,7 +300,7 @@ func tableCells(gtx C, timeW, statusW, fileW, locW layout.Widget) D {
 			return w(gtx)
 		})
 	}
-	gap := layout.Rigid(layout.Spacer{Width: 14}.Layout)
+	gap := layout.Rigid(layout.Spacer{Width: 12}.Layout)
 	return layout.Inset{Left: rowPadX, Right: rowPadX}.Layout(gtx, func(gtx C) D {
 		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 			fixed(colTimeDp, timeW),
@@ -288,8 +315,8 @@ func tableCells(gtx C, timeW, statusW, fileW, locW layout.Widget) D {
 }
 
 func tableHeader(gtx C, th *material.Theme) D {
-	h := func(t string) layout.Widget { return bold(lbl(th, 11, t, cFaint)).Layout }
-	dims := layout.Inset{Top: 12, Bottom: 10}.Layout(gtx, func(gtx C) D {
+	h := func(t string) layout.Widget { return bold(lbl(th, 10.5, t, cFaint)).Layout }
+	dims := layout.Inset{Top: 10, Bottom: 8}.Layout(gtx, func(gtx C) D {
 		return tableCells(gtx, h("TIME"), h("STATUS"), h("FILE"), h("LOCATION"))
 	})
 	fillRect(gtx, cBorder, image.Pt(gtx.Constraints.Max.X, gtx.Dp(1)), 0)
@@ -297,17 +324,14 @@ func tableHeader(gtx C, th *material.Theme) D {
 }
 
 func sectionRow(gtx C, th *material.Theme, title string) D {
-	return layout.Inset{Top: 12, Bottom: 6, Left: rowPadX}.Layout(gtx,
-		bold(lbl(th, 12, title, cMuted)).Layout)
+	return layout.Inset{Top: 10, Bottom: 4, Left: rowPadX}.Layout(gtx,
+		bold(lbl(th, 11, title, cMuted)).Layout)
 }
 
 func activityRow(gtx C, th *material.Theme, r actRow, i int) D {
 	status, col := r.status()
 	dir, base := filepath.Split(r.path)
-	loc := r.folder
-	if d := strings.TrimRight(dir, `\/`); d != "" {
-		loc += `\` + d
-	}
+	loc := shortLocation(r.folder, dir)
 	if r.count > 1 {
 		base += fmt.Sprintf("   ×%d", r.count)
 	}
@@ -319,28 +343,28 @@ func activityRow(gtx C, th *material.Theme, r actRow, i int) D {
 		bg = tint(cCardHi, cCard, 0.5)
 	}
 	return boxFull(gtx, bg, 0, 0, func(gtx C) D {
-		return layout.Inset{Top: 8, Bottom: 8}.Layout(gtx, func(gtx C) D {
+		return layout.Inset{Top: 4, Bottom: 4}.Layout(gtx, func(gtx C) D {
 			return tableCells(gtx,
-				lbl(th, 13, r.time.Local().Format("15:04:05"), cFaint).Layout,
+				lbl(th, cellText, r.time.Local().Format("15:04:05"), cFaint).Layout,
 				func(gtx C) D {
 					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-						layout.Rigid(func(gtx C) D { return dot(gtx, col, 8) }),
+						layout.Rigid(func(gtx C) D { return dot(gtx, col, 7) }),
 						layout.Rigid(layout.Spacer{Width: 8}.Layout),
-						layout.Flexed(1, oneLine(lbl(th, 13, status, col)).Layout),
+						layout.Flexed(1, oneLine(lbl(th, cellText, status, col)).Layout),
 					)
 				},
 				func(gtx C) D {
 					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-						layout.Rigid(oneLine(lbl(th, 13, base, cText)).Layout),
+						layout.Rigid(oneLine(lbl(th, cellText, base, cText)).Layout),
 						layout.Rigid(func(gtx C) D {
 							if r.err == "" {
 								return D{}
 							}
-							return oneLine(lbl(th, 12, r.err, rgb(0xFCA5A5))).Layout(gtx)
+							return oneLine(lbl(th, 11, r.err, rgb(0xFCA5A5))).Layout(gtx)
 						}),
 					)
 				},
-				oneLine(lbl(th, 13, loc, cMuted)).Layout,
+				oneLine(lbl(th, cellText, loc, cMuted)).Layout,
 			)
 		})
 	})
