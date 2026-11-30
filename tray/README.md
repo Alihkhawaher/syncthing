@@ -51,6 +51,58 @@ memory and disk priority. Then each folder with its state, progress, files still
 (Open, Rescan, Pause), and each device with its address, version, transfer rates and how far it is in
 sync.
 
+**Folders.** Every folder with its state, type (send only, receive only), size, the devices it is
+shared with (a green dot when connected), when it was last scanned and any problems; Open, Rescan,
+Pause/Resume, Ignore list and Edit on each.
+
+![Folders](docs/screenshots/folders.png)
+
+- **Add folder**: pick the folder with the Windows folder dialog, tick the devices to share it with,
+  Add. The name follows the folder's name, the folder ID is generated, and new folders keep the last
+  version of files changed or deleted by other devices for 30 days (the trash can), unless Syncthing's
+  own folder defaults say otherwise. With an ignore list, the folder starts only after its list is in
+  place, so the first scan already skips what it ignores. A `.stignore` already in the folder (synced
+  before, or copied from another PC) is kept, and new lines are added at its end.
+- **Edit**: the same page with tabs. *General*: name and how this PC takes part (Send & receive, Send
+  only, Receive only, Receive encrypted), each explained. *Sharing*: a box per device. *File
+  versioning*: none, trash can (days to keep), simple (copies to keep) or staggered, explained.
+  *Ignore list* (below). *Options*: watch for changes, full rescan interval, minimum free disk space,
+  ignore permissions, download order; more options (watcher delay, conflict copies to keep) folded
+  away. Saving sends only the settings that changed, applied to the folder as it is at that
+  moment, so anything the tray doesn't show stays as it was, a device added elsewhere while the page
+  was open stays shared, and a shared device keeps its encryption password.
+- **Stop syncing**: asks first and says plainly that nothing is deleted: the files stay on this PC and
+  the other devices keep theirs.
+- **Share requests**: "Office PC wants to share Design assets" with Accept (choose where it goes;
+  suggested: your home folder plus its name, never a folder already synced), Later (asked again when the
+  device next connects) and Ignore (it doesn't ask again). The count shows on the Folders item in the
+  sidebar. A folder you already sync is simply shared with the device too.
+
+**Ignore list.** Per folder (the Ignore list button, or Edit > Ignore list). Each line of `.stignore`
+is a row with what it does in plain words ("Anything ending in “.tmp”, anywhere", "Everything under
+“/build”") and the pattern itself, with its flags as switches: *Exception* (`!`: keep syncing it; you are
+told that exceptions make Syncthing look inside ignored folders), *Any case* (`(?i)`) and *May delete*
+(`(?d)`: may be deleted when it is all that stops a folder from being removed). Comments (`//`) are
+shown as such; `#include` lines are kept exactly as they are; a line starting with `#` is flagged as a
+pattern, not a comment.
+
+![Ignore list](docs/screenshots/ignores.png)
+
+- **Add** by typing (the description and any mistake show as you type), or **pick a file or folder**
+  inside the folder and choose *only this one*, *anything with this name* or *any file with this
+  extension*.
+- **Ready-made lists**, one click each: Windows and Office junk (`desktop.ini`, `Thumbs.db`, `~$*`,
+  `*.tmp`), developer folders (`node_modules`, `.venv`, `venv`, `__pycache__`), build output (`build`,
+  `target`, `obj`; `bin` unticked) and sync-unfriendly files (`*.db-shm`, `*.db-wal`; `*.lock` unticked,
+  as it matches `yarn.lock` and `Cargo.lock`). Lines already in the list are skipped.
+- **Order matters**: the first line that matches decides, so rows move up and down; **Test a path**
+  says which line decides a path ("Ignored by line 7", "Synced: kept by the exception on line 6").
+- **Text** mode shows the whole file for experts, exactly as it will be saved.
+- Saving never loses lines: blank lines and comments stay where they were, a line you didn't touch is
+  written back unchanged, and if `.stignore` was changed elsewhere since you opened it you are asked
+  before it is overwritten. A list Syncthing can't read is not shown as empty: you are sent to Notepad
+  instead. After saving, Syncthing rescans the folder.
+
 **Conflicts.** Every conflict copy, grouped by folder, with search and select-all. For the one in view:
 which device last changed the current file and which device's change was saved as the copy, size and
 date of both (the newer one marked), buttons to open either or show it in Explorer, and a line-by-line
@@ -192,6 +244,8 @@ sttray.exe --demo            the window with made-up data: no Syncthing, no tray
                              (add --show=<page>, --theme=light|dark); used for the screenshots, safe
                              next to the real tray
                              --demo-dialog=add-device|accept|edit|show-id|remove opens a Devices dialog
+                             --show=folders --edit-folder=projects:ignores opens a folder's editor on a
+                             tab (general, sharing, versions, ignores, options); --add-folder the Add page
 ```
 
 ## Building
@@ -211,7 +265,9 @@ the dark theme; `overview-light.png` is `--show=overview --theme=light`. Wait un
 full size (a few seconds) before capturing. The window is found by its exe name, so when another
 demo copy may be open (several builds at once), give yours a name of its own (`sttray-shot-<task>.exe`
 and `-Class` to match), or the capture can be of the other window. The icon sheet:
-`STTRAY_ICONS_OUT=docs\screenshots\icons.png go test -run IconSheet .`
+`STTRAY_ICONS_OUT=docs\screenshots\icons.png go test -run IconSheet .` The Folders and Ignore list
+pictures can also be drawn off screen (no window needed, e.g. while the desktop isn't drawn over
+Remote Desktop): `STTRAY_SHOTS_OUT=docs\screenshots go test -run FolderScreenshots .`
 
 When no window can be captured (the PC is locked, or over a remote session), the Devices screenshots
 can be drawn off-screen with Gio's headless renderer (no title bar):
@@ -253,4 +309,8 @@ and un-ignores. Instances go to `..\.pairtest\<date-time>\`.
 | `ui*.go` | The window: design kit (`ui_kit.go`, with the dark and light palettes), Overview, Folders, Devices, Conflicts, Activity, Settings |
 | `ui_devices*.go`, `client_devices.go`, `state_devices.go` | Devices page and its add/edit form, its REST calls, requests to connect |
 | `deviceid.go`, `qr.go` | Device ID check and formatting (Syncthing's check letters), the ID's QR code |
+| `ui_folders.go`, `ui_folder_form.go` | Folders page, share requests, the add/edit page and its tabs |
+| `ui_ignores.go`, `ui_ignores_view.go`, `ignores.go` | Ignore list editor; parsing, plain-language descriptions, matching and presets (Syncthing's own rules and glob library) |
+| `client_folders.go`, `folder_api.go` | Folder, share-request and ignore-list REST calls (edits are a PATCH of what changed) |
+| `picker_windows.go` | The Windows folder/file dialog (COM, no cgo) |
 | `diff.go` | Line diff (Myers) for the conflict comparison |

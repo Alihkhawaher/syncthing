@@ -23,6 +23,18 @@ Upstream Syncthing's own changes are in its release notes: https://github.com/sy
   sidebar and notified once (within the daily notification budget); each device's connection (LAN,
   internet or relay), address, version, last seen, speeds, progress and shared folders, with Edit,
   Pause/Resume and Remove (which explains that no files are deleted); ignored devices with Un-ignore.
+- **Folders page**: every folder with its state, type, size, the devices it is shared with and its
+  last scan; Open, Rescan, Pause, Ignore list and Edit. **Add folder** with the Windows folder dialog,
+  the devices to share with and sensible defaults (trash can versioning for 30 days). **Edit** in tabs
+  (general, sharing, file versioning, ignore list, options), each choice explained in plain words; only
+  the settings that changed are sent. **Stop syncing** says plainly that no files are deleted.
+- **Share requests** from other devices on the Folders page, with a count in the sidebar: Accept
+  (choose where it goes), Later or Ignore.
+- **Ignore list editor**: each pattern described in plain words with its flags as switches, add by
+  typing or by picking a file or folder, ready-made lists (Windows and Office junk, developer folders,
+  build output, sync-unfriendly files), reordering, a path tester and a text mode. Never loses lines:
+  comments, blank lines and `#include` are kept, an unreadable list is never overwritten, and a list
+  changed elsewhere is not saved over without asking.
 
 ## v2.1.7-win.1 (2026-11-30)
 

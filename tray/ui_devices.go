@@ -783,7 +783,7 @@ func (p *devicesPage) deviceCard(gtx C, th *material.Theme, snap Snapshot, data 
 					n := n
 					children = append(children,
 						layout.Rigid(layout.Spacer{Width: 8}.Layout),
-						layout.Rigid(func(gtx C) D { return chip(gtx, th, n) }))
+						layout.Rigid(func(gtx C) D { return labelChip(gtx, th, n) }))
 				}
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx, children...)
 			}),
@@ -825,7 +825,8 @@ func kbpsText(k int) string {
 	return fmt.Sprintf("%d KiB/s", k)
 }
 
-func chip(gtx C, th *material.Theme, txt string) D {
+// labelChip is a small neutral label (a shared folder's name).
+func labelChip(gtx C, th *material.Theme, txt string) D {
 	gtx.Constraints.Min = image.Point{}
 	return box(gtx, cCardHi, 8, 0, func(gtx C) D {
 		return layout.Inset{Left: 8, Right: 8, Top: 2, Bottom: 2}.Layout(gtx, lbl(th, 12, txt, cText).Layout)

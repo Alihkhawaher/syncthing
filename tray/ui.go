@@ -322,7 +322,7 @@ func (u *UI) sidebar(gtx C, snap Snapshot, pg page) D {
 				return navItem(th, gtx, &u.nav[pageOverview], "Overview", pg == pageOverview, 0, cAmber)
 			}),
 			layout.Rigid(layout.Spacer{Height: 2}.Layout),
-			layout.Rigid(func(gtx C) D { return navItem(th, gtx, &u.nav[pageFolders], "Folders", pg == pageFolders, 0, cAmber) }),
+			layout.Rigid(func(gtx C) D { return navItem(th, gtx, &u.nav[pageFolders], "Folders", pg == pageFolders, u.fo.badge(snap), cAmber) }),
 			layout.Rigid(layout.Spacer{Height: 2}.Layout),
 			layout.Rigid(func(gtx C) D {
 				return navItem(th, gtx, &u.nav[pageDevices], "Devices", pg == pageDevices, u.dv.badge(snap), cAmber)

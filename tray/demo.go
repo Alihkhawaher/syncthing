@@ -137,6 +137,7 @@ func (s *State) loadDemo() {
 	for _, a := range acts {
 		s.activity = append(s.activity, Activity{Time: now.Add(-a.ago), Folder: a.folder, Kind: a.kind, Path: a.path, Error: a.err})
 	}
+	s.loadDemoFoldersLocked(now) // demo_folders.go
 	s.mu.Unlock()
 	s.notify()
 }
