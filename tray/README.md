@@ -42,7 +42,7 @@ Syncthing and Quit.
 **Notifications, rarely.** At most **one notification a day**, shared by every kind (Settings: "At
 most one notification every N hours"; 0 = no limit). The kinds: new conflicts (click it to go straight
 to them), sync errors that are still there a minute later (Syncthing's error count drops and returns on
-every retry), Syncthing stopping unexpectedly, and a device disconnected for 2 minutes. Each kind can
+every retry), Syncthing stopping unexpectedly, a device disconnected for 2 minutes, and a device asking to connect (once per device). Each kind can
 also be turned off. Whatever is held back stays visible on the tray icon (red, amber dot) and in the
 window, and is logged in `sttray.log`.
 
@@ -79,6 +79,15 @@ highlighted with its reason.
 
 ![Activity](docs/screenshots/activity.png)
 
+**Devices.** Every device with how it is connected (LAN, internet or through a relay), its address,
+Syncthing version, speeds, how far it is in sync, when it was last seen and the folders it shares, with
+Edit, Pause/Resume and Remove. Devices that ask to connect are shown on top (and counted on the
+sidebar) with Accept, Ignore (it can't ask again; ignored devices are listed at the bottom with
+Un-ignore) and Dismiss (until it asks again). Removing a device never deletes files: its folders stay
+where they are and just stop syncing with it.
+
+![Devices](docs/screenshots/devices.png)
+
 **Settings.** Start with Windows (your user's start-up list, no admin rights), run Syncthing or only
 attach to one already running, the theme, the three notification switches, and the engine: which
 `syncthing.exe`, its configuration folder, and its environment.
@@ -89,6 +98,29 @@ without Save. The sun/moon at the bottom of the sidebar switches to the other on
 Dark). The title bar follows the theme; the tray icons don't change.
 
 ![Settings](docs/screenshots/settings.png)
+
+## Connecting devices
+
+The Devices page shows this PC's **device ID** (eight groups of seven letters and digits) with Copy, a
+QR code for the Syncthing app on a phone, and Show large for reading it out to someone. With no other
+device yet, it opens on the three steps:
+
+1. **Add the other device here.** Add device, then paste the other device's ID (on that device: the
+   tray's Devices page, or Actions › Show ID in Syncthing's web page). The ID is checked as you type
+   with Syncthing's check letters: a typo says which group is wrong, and 0, 1 and 8 count as O, I and
+   B. A device on the same network is listed under "Found on your network": click it instead.
+2. **Accept on the other device.** Within a minute it shows "<this PC> wants to connect"; Accept opens
+   the same form filled in. Both then show Connected.
+3. **Share folders.** Tick folders in the form (or later with Edit). The other device is asked to
+   accept each one and where to keep it.
+
+Advanced, folded: addresses (`dynamic` finds the device by itself; or fixed ones such as
+`tcp://192.0.2.10:22000`), introducer, accept its folders automatically, compression, upload and
+download limits, and untrusted (encrypted). Nothing is added or shared until you click Add device or
+Save, and the form only changes the fields it shows. A request to connect is notified once, within the
+shared notification budget, under the Devices notification switch.
+
+![Add device](docs/screenshots/add-device.png)
 
 ## Install and uninstall
 
@@ -159,6 +191,7 @@ sttray.exe uninstall         remove it (--purge: also this PC's settings and log
 sttray.exe --demo            the window with made-up data: no Syncthing, no tray icon, nothing saved
                              (add --show=<page>, --theme=light|dark); used for the screenshots, safe
                              next to the real tray
+                             --demo-dialog=add-device|accept|edit|show-id|remove opens a Devices dialog
 ```
 
 ## Building
@@ -179,6 +212,16 @@ full size (a few seconds) before capturing. The window is found by its exe name,
 demo copy may be open (several builds at once), give yours a name of its own (`sttray-shot-<task>.exe`
 and `-Class` to match), or the capture can be of the other window. The icon sheet:
 `STTRAY_ICONS_OUT=docs\screenshots\icons.png go test -run IconSheet .`
+
+When no window can be captured (the PC is locked, or over a remote session), the Devices screenshots
+can be drawn off-screen with Gio's headless renderer (no title bar):
+`set STTRAY_SHOTS_OUT=docs\screenshots` then `go test -tags shots -run Shots .`
+
+**Live pairing test** (two throwaway Syncthings on free loopback ports, no discovery or relays; each
+checked to be the instance of its own folder before anything is changed, never the PC's own Syncthing): `set PAIRTEST_SYNCTHING=<this fork's syncthing.exe>` then
+`go test -tags pairtest -run LivePairing -v .`. It pairs them through the Devices page's calls (add
+on one, accept the request on the other), syncs a file, edits, pauses, removes (files stay), ignores
+and un-ignores. Instances go to `..\.pairtest\<date-time>\`.
 
 ## How it stays light
 
@@ -207,5 +250,7 @@ and `-Class` to match), or the capture can be of the other window. The icon shee
 | `theme_windows.go` | The `theme` setting, Windows' app mode (watched in the registry), applying a theme |
 | `shell_windows.go` | Open files, reveal in Explorer, start with Windows |
 | `procstats_windows.go` | Engine CPU, memory, priority class and disk priority |
-| `ui*.go` | The window: design kit (`ui_kit.go`, with the dark and light palettes), Overview, Conflicts, Activity, Settings |
+| `ui*.go` | The window: design kit (`ui_kit.go`, with the dark and light palettes), Overview, Folders, Devices, Conflicts, Activity, Settings |
+| `ui_devices*.go`, `client_devices.go`, `state_devices.go` | Devices page and its add/edit form, its REST calls, requests to connect |
+| `deviceid.go`, `qr.go` | Device ID check and formatting (Syncthing's check letters), the ID's QR code |
 | `diff.go` | Line diff (Myers) for the conflict comparison |

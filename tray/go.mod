@@ -4,7 +4,9 @@ go 1.27.3
 
 require (
 	gioui.org v0.10.3
+	github.com/makiuchi-d/gozxing v0.1.1
 	golang.org/x/sys v0.50.0
+	rsc.io/qr v0.2.0
 )
 
 require (
@@ -15,4 +17,5 @@ require (
 	golang.org/x/image v0.26.0 // indirect
 	golang.org/x/net v0.48.0 // indirect
 	golang.org/x/text v0.32.0 // indirect
+	golang.org/x/xerrors v0.0.0-20200804184101-5ec99f83aff1 // indirect
 )

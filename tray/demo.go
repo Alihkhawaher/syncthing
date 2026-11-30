@@ -88,7 +88,7 @@ func (s *State) loadDemo() {
 	now := time.Now()
 	s.mu.Lock()
 	s.running = true
-	s.myID = "MYPC000-AAAAAAA-BBBBBBB-CCCCCCC-DDDDDDD-EEEEEEE-FFFFFFF-GGGGGGG"
+	s.myID = demoMyID // demo_devices.go: made-up IDs that pass the check
 	s.version = "v2.1.8-usn-journal"
 	s.startTime = now.Add(-3*time.Hour - 12*time.Minute)
 	s.folders = map[string]*FolderView{
@@ -102,13 +102,14 @@ func (s *State) loadDemo() {
 	s.folderList = []string{"documents", "photos", "projects"}
 	s.devices = map[string]*DeviceView{
 		s.myID: {ID: s.myID, Name: "This PC", Connected: true},
-		"OFFICE1-HHHHHHH": {ID: "OFFICE1-HHHHHHH", Name: "Office PC", Connected: true, Address: "192.0.2.20:22000", Type: "tcp-lan",
+		demoOfficeID: {ID: demoOfficeID, Name: "Office PC", Connected: true, Address: "192.0.2.20:22000", Type: "tcp-lan",
 			Version: "v2.1.8", Completion: 64, InRate: 4_200_000, OutRate: 120_000},
-		"NAS0001-IIIIIII": {ID: "NAS0001-IIIIIII", Name: "Home server", Connected: true, Address: "198.51.100.7:22000", Type: "quic-wan",
+		demoNASID: {ID: demoNASID, Name: "Home server", Connected: true, Address: "198.51.100.7:22000", Type: "quic-wan",
 			Version: "v2.1.7", Completion: 100, InRate: 0, OutRate: 2_048},
-		"LAPTOP1-JJJJJJJ": {ID: "LAPTOP1-JJJJJJJ", Name: "Travel laptop", Connected: false, DisconnTime: now.Add(-2 * time.Hour)},
+		demoLaptopID: {ID: demoLaptopID, Name: "Travel laptop", Connected: false, DisconnTime: now.Add(-2 * time.Hour)},
 	}
-	s.deviceList = []string{s.myID, "OFFICE1-HHHHHHH", "NAS0001-IIIIIII", "LAPTOP1-JJJJJJJ"}
+	s.deviceList = []string{s.myID, demoOfficeID, demoNASID, demoLaptopID}
+	s.dev.pending, s.dev.loaded = demoPending(now), true
 	s.conflicts = demoConflicts(now)
 	s.proc = ProcStats{PID: 4242, CPUPercent: 0.4, MemMB: 86, IOPriority: 1, Class: "below normal"}
 	acts := []struct {

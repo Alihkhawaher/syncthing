@@ -184,6 +184,9 @@ func (a *trayApp) effects(fx EventEffects) {
 	if fx.RefreshConflicts {
 		a.RequestConflictRefresh()
 	}
+	if fx.PendingDevices {
+		a.RequestPendingDevices() // state_devices.go
+	}
 	s := a.Settings()
 	if s.NotifyErrors {
 		for _, name := range fx.NewErrors {

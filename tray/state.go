@@ -81,6 +81,7 @@ type State struct {
 	activity   []Activity
 	lastErr    string
 	proc       ProcStats
+	dev        devicesState // state_devices.go: requests to connect
 
 	changed func() // called (outside the lock) after any change
 }
@@ -97,6 +98,8 @@ type Snapshot struct {
 	Overall   Overall
 	Detail    string // one line for the tooltip/header
 	Proc      ProcStats
+
+	PendingDevices []PendingDevice // devices asking to connect (state_devices.go)
 }
 
 func newState(changed func()) *State {
@@ -126,6 +129,7 @@ func (s *State) Snapshot() Snapshot {
 	snap.Conflicts = append(snap.Conflicts, s.conflicts...)
 	snap.Activity = append(snap.Activity, s.activity...)
 	snap.Overall, snap.Detail = s.overallLocked()
+	snap.PendingDevices = append(snap.PendingDevices, s.dev.pending...)
 	return snap
 }
 
@@ -329,6 +333,7 @@ type EventEffects struct {
 	RefreshConflicts bool
 	Disconnected     *DeviceView
 	NewErrors        []string // folder names that just got errors
+	PendingDevices   bool     // the list of devices asking to connect changed
 }
 
 func (s *State) Apply(ev Event) (fx EventEffects) {
@@ -340,6 +345,9 @@ func (s *State) Apply(ev Event) (fx EventEffects) {
 	switch ev.Type {
 	case "ConfigSaved", "StartupComplete":
 		fx.Reload = true
+
+	case "PendingDevicesChanged":
+		fx.PendingDevices = true
 
 	case "StateChanged":
 		var d struct{ Folder, From, To string }
@@ -506,7 +514,7 @@ func (s *State) RunEvents(ctx context.Context, client func() *Client, onEffects 
 				continue
 			}
 			connected, since = true, 0
-			onEffects(EventEffects{RefreshConflicts: true})
+			onEffects(EventEffects{RefreshConflicts: true, PendingDevices: true})
 		}
 		evs, err := c.Events(ctx, since)
 		if err != nil {
@@ -531,6 +539,7 @@ func (s *State) RunEvents(ctx context.Context, client func() *Client, onEffects 
 			fx := s.Apply(ev)
 			all.Reload = all.Reload || fx.Reload
 			all.RefreshConflicts = all.RefreshConflicts || fx.RefreshConflicts
+			all.PendingDevices = all.PendingDevices || fx.PendingDevices || fx.Reload
 			if fx.Disconnected != nil {
 				all.Disconnected = fx.Disconnected
 			}
