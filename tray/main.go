@@ -22,7 +22,7 @@ import (
 )
 
 var pageNames = map[string]page{
-	"overview": pageOverview, "conflicts": pageConflicts, "activity": pageActivity, "settings": pageSettings,
+	"overview": pageOverview, "folders": pageFolders, "devices": pageDevices, "conflicts": pageConflicts, "activity": pageActivity, "settings": pageSettings,
 }
 
 // version is the fork's release (e.g. v2.1.7-win.1), set at build time with

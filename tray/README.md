@@ -141,7 +141,7 @@ low).
 
 ```
 sttray.exe                   start, or show the running one's window
-sttray.exe --show=conflicts  open on a page: overview, conflicts, activity, settings
+sttray.exe --show=conflicts  open on a page: overview, folders, devices, conflicts, activity, settings
 sttray.exe --dump            the running one writes all goroutine stacks to logs\sttray.log
 sttray.exe install           install into <project>\bin (see above)
 sttray.exe uninstall         remove it (--purge: also this PC's settings and logs)

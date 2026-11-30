@@ -23,9 +23,12 @@ type page int
 
 const (
 	pageOverview page = iota
+	pageFolders
+	pageDevices
 	pageConflicts
 	pageActivity
 	pageSettings
+	pageCount
 )
 
 // UI is the window. It exists only while open: closed, nothing is drawn and
@@ -40,10 +43,12 @@ type UI struct {
 	balloonPg   page
 	stopSampler context.CancelFunc
 
-	nav  [4]widget.Clickable
+	nav  [pageCount]widget.Clickable
 	logo paint.ImageOp
 
 	ov  overviewPage
+	fo  foldersPage // ui_folders.go
+	dv  devicesPage // ui_devices.go
 	cf  conflictsPage
 	act activityPage
 	set settingsPage
@@ -255,6 +260,10 @@ func (u *UI) layout(gtx C) D {
 		layout.Flexed(1, func(gtx C) D {
 			return layout.Inset{Left: 28, Right: 28, Top: 22, Bottom: 18}.Layout(gtx, func(gtx C) D {
 				switch pg {
+				case pageFolders:
+					return u.fo.layout(gtx, u, snap)
+				case pageDevices:
+					return u.dv.layout(gtx, u, snap)
 				case pageConflicts:
 					return u.cf.layout(gtx, u, snap)
 				case pageActivity:
@@ -292,15 +301,27 @@ func (u *UI) sidebar(gtx C, snap Snapshot, pg page) D {
 					)
 				})
 			}),
-			layout.Rigid(func(gtx C) D { return navItem(th, gtx, &u.nav[pageOverview], "Overview", pg == pageOverview, 0, cAmber) }),
+			layout.Rigid(func(gtx C) D {
+				return navItem(th, gtx, &u.nav[pageOverview], "Overview", pg == pageOverview, 0, cAmber)
+			}),
+			layout.Rigid(layout.Spacer{Height: 2}.Layout),
+			layout.Rigid(func(gtx C) D { return navItem(th, gtx, &u.nav[pageFolders], "Folders", pg == pageFolders, 0, cAmber) }),
+			layout.Rigid(layout.Spacer{Height: 2}.Layout),
+			layout.Rigid(func(gtx C) D {
+				return navItem(th, gtx, &u.nav[pageDevices], "Devices", pg == pageDevices, u.dv.badge(snap), cAmber)
+			}),
 			layout.Rigid(layout.Spacer{Height: 2}.Layout),
 			layout.Rigid(func(gtx C) D {
 				return navItem(th, gtx, &u.nav[pageConflicts], "Conflicts", pg == pageConflicts, len(snap.Conflicts), cAmber)
 			}),
 			layout.Rigid(layout.Spacer{Height: 2}.Layout),
-			layout.Rigid(func(gtx C) D { return navItem(th, gtx, &u.nav[pageActivity], "Activity", pg == pageActivity, 0, cAmber) }),
+			layout.Rigid(func(gtx C) D {
+				return navItem(th, gtx, &u.nav[pageActivity], "Activity", pg == pageActivity, 0, cAmber)
+			}),
 			layout.Rigid(layout.Spacer{Height: 2}.Layout),
-			layout.Rigid(func(gtx C) D { return navItem(th, gtx, &u.nav[pageSettings], "Settings", pg == pageSettings, 0, cAmber) }),
+			layout.Rigid(func(gtx C) D {
+				return navItem(th, gtx, &u.nav[pageSettings], "Settings", pg == pageSettings, 0, cAmber)
+			}),
 			layout.Flexed(1, layout.Spacer{}.Layout),
 			// Engine status
 			layout.Rigid(func(gtx C) D { return u.engineCard(gtx, snap) }),
