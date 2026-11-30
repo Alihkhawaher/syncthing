@@ -31,6 +31,9 @@ type Settings struct {
 	NotifyConflicts bool `json:"notifyConflicts"`
 	NotifyErrors    bool `json:"notifyErrors"`
 	NotifyDevices   bool `json:"notifyDevices"`
+	// NotifyEveryHours: at most one notification of any kind per this many
+	// hours (default 24). The tray icon shows the rest.
+	NotifyEveryHours float64 `json:"notifyEveryHours"`
 }
 
 func defaultSettings() Settings {
@@ -40,9 +43,10 @@ func defaultSettings() Settings {
 			"GOMAXPROCS":   "2", // never more than two cores
 		},
 		StartSyncthing:  true,
-		NotifyConflicts: true,
-		NotifyErrors:    true,
-		NotifyDevices:   true,
+		NotifyConflicts:  true,
+		NotifyErrors:     true,
+		NotifyDevices:    true,
+		NotifyEveryHours: 24,
 	}
 }
 

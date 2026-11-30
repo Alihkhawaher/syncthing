@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"strconv"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -22,7 +23,7 @@ type settingsPage struct {
 	notifyConflicts, notifyErrors, notifyDevices widget.Bool
 	startSyncthing                               widget.Bool
 
-	exePath, homePath, env widget.Editor
+	exePath, homePath, env, notifyHours widget.Editor
 	list                   widget.List
 
 	save, restart, web, logs, stlog widget.Clickable
@@ -36,7 +37,8 @@ func (p *settingsPage) load(a *trayApp) {
 	p.notifyErrors.Value = s.NotifyErrors
 	p.notifyDevices.Value = s.NotifyDevices
 	p.startSyncthing.Value = s.StartSyncthing
-	p.exePath.SingleLine, p.homePath.SingleLine = true, true
+	p.exePath.SingleLine, p.homePath.SingleLine, p.notifyHours.SingleLine = true, true, true
+	p.notifyHours.SetText(strconv.FormatFloat(s.NotifyEveryHours, 'f', -1, 64))
 	p.exePath.SetText(s.SyncthingPath)
 	p.homePath.SetText(s.SyncthingHome)
 	p.env.SetText(strings.TrimSpace(s.envText()))
@@ -94,7 +96,13 @@ func (p *settingsPage) layout(gtx C, u *UI, snap Snapshot) D {
 		s.SyncthingPath = strings.TrimSpace(p.exePath.Text())
 		s.SyncthingHome = strings.TrimSpace(p.homePath.Text())
 		s.Env = parseEnvText(p.env.Text())
-		if err := a.SetSettings(s); err != nil {
+		hours, herr := strconv.ParseFloat(strings.TrimSpace(p.notifyHours.Text()), 64)
+		if herr == nil && hours >= 0 {
+			s.NotifyEveryHours = hours
+		}
+		if herr != nil || hours < 0 {
+			p.setStatus("Notifications: enter a number of hours, e.g. 24 (0 means no limit). Nothing was saved.", true)
+		} else if err := a.SetSettings(s); err != nil {
 			p.setStatus("Could not save: "+err.Error(), true)
 		} else if s.SyncthingPath != old.SyncthingPath || s.SyncthingHome != old.SyncthingHome || s.envText() != old.envText() {
 			p.setStatus("Saved. Restart Syncthing to use the new engine settings.", false)
@@ -150,6 +158,10 @@ func (p *settingsPage) layout(gtx C, u *UI, snap Snapshot) D {
 					}),
 					layout.Rigid(func(gtx C) D {
 						return toggleRow(th, gtx, &p.notifyDevices, "Device disconnected", "Only after it has been away for 2 minutes.", true)
+					}),
+					layout.Rigid(func(gtx C) D {
+						return numberRow(th, gtx, &p.notifyHours, "At most one notification every", "hours",
+							"Shared by all kinds. Whatever is held back stays visible on the tray icon and in this window. 0 = no limit.")
 					}),
 				)
 			})
@@ -230,6 +242,31 @@ func toggleRow(th *material.Theme, gtx C, b *widget.Bool, title, sub string, ena
 				sw.Color.Enabled, sw.Color.Disabled, sw.Color.Track = cAccent, cFaint, cBorder
 				return sw.Layout(gtx)
 			}),
+		)
+	})
+}
+
+// numberRow is "<title> [ n ] <unit>" with an explanation underneath.
+func numberRow(th *material.Theme, gtx C, ed *widget.Editor, title, unitTxt, sub string) D {
+	return layout.Inset{Top: 6, Bottom: 6}.Layout(gtx, func(gtx C) D {
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(func(gtx C) D {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(lbl(th, 14, title, cText).Layout),
+					layout.Rigid(layout.Spacer{Width: 10}.Layout),
+					layout.Rigid(func(gtx C) D {
+						gtx.Constraints.Min.X, gtx.Constraints.Max.X = gtx.Dp(64), gtx.Dp(64)
+						return box(gtx, cBg, 6, 6, func(gtx C) D {
+							e := material.Editor(th, ed, "24")
+							e.Color, e.HintColor, e.TextSize = cText, cFaint, unit.Sp(14)
+							return e.Layout(gtx)
+						})
+					}),
+					layout.Rigid(layout.Spacer{Width: 10}.Layout),
+					layout.Rigid(lbl(th, 14, unitTxt, cText).Layout),
+				)
+			}),
+			layout.Rigid(lbl(th, 12, sub, cFaint).Layout),
 		)
 	})
 }

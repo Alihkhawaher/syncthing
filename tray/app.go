@@ -39,6 +39,8 @@ type trayApp struct {
 	refreshConflicts chan struct{}
 	trayDirty        chan struct{}
 	conflictsLoaded  bool
+	announced        map[string]bool // conflicts already announced (or there at start)
+	gate             *notifyGate     // one notification per NotifyEveryHours, all kinds
 
 	// Devices whose disconnect is pending notification.
 	discMu  sync.Mutex
@@ -51,6 +53,8 @@ func newTrayApp(s Settings) *trayApp {
 		refreshConflicts: make(chan struct{}, 1),
 		trayDirty:        make(chan struct{}, 1),
 		discGen:          map[string]int{},
+		announced:        map[string]bool{},
+		gate:             newNotifyGate(),
 	}
 	a.ctx, a.cancel = context.WithCancel(context.Background())
 	a.st = newState(a.stateChanged)
@@ -172,8 +176,10 @@ func (a *trayApp) effects(fx EventEffects) {
 		a.RequestConflictRefresh()
 	}
 	s := a.Settings()
-	if len(fx.NewErrors) > 0 && s.NotifyErrors {
-		a.tray.Notify("Sync error", fmt.Sprintf("%s has files that could not be synced. Open Syncthing Tray for details.", joinNames(fx.NewErrors)))
+	if s.NotifyErrors {
+		for _, name := range fx.NewErrors {
+			a.folderErrored(name) // notifies only if the error lasts (notify.go)
+		}
 	}
 	if d := fx.Disconnected; d != nil && s.NotifyDevices {
 		// Only tell about disconnects that last: brief reconnects are normal.
@@ -191,18 +197,12 @@ func (a *trayApp) effects(fx EventEffects) {
 			}
 			for _, dv := range a.st.Snapshot().Devices {
 				if dv.ID == id && !dv.Connected && !dv.Paused {
-					a.tray.Notify("Device disconnected", name+" has been disconnected for 2 minutes. Changes will sync when it is back.")
+					a.notify("device", "Device disconnected",
+						name+" has been disconnected for 2 minutes. Changes will sync when it is back.")
 				}
 			}
 		}(d.ID, d.Name)
 	}
-}
-
-func joinNames(ns []string) string {
-	if len(ns) == 1 {
-		return ns[0]
-	}
-	return fmt.Sprintf("%d folders", len(ns))
 }
 
 func (a *trayApp) RequestConflictRefresh() {
@@ -234,17 +234,29 @@ func (a *trayApp) conflictRefresher() {
 			continue
 		}
 		added := a.st.SetConflicts(cs)
-		if a.conflictsLoaded && len(added) > 0 && a.Settings().NotifyConflicts {
-			if len(added) == 1 {
-				c := added[0]
-				a.tray.Notify("New sync conflict",
-					fmt.Sprintf("%s in %s - %s's version was kept as a copy. Click to review.", path.Base(c.Original), c.FolderLabel, c.DeviceName))
-			} else {
-				a.tray.Notify("New sync conflicts", fmt.Sprintf("%d new conflicts. Click to review.", len(added)))
+		// Only conflicts never announced before: a copy that drops off the
+		// list and comes back (e.g. during a scan) is not new.
+		var fresh []Conflict
+		for _, c := range added {
+			if !a.announced[ckey(c)] {
+				fresh = append(fresh, c)
 			}
-			a.ui.SetBalloonPage(pageConflicts)
 		}
-		a.conflictsLoaded = true
+		for _, c := range cs {
+			a.announced[ckey(c)] = true
+		}
+		if a.conflictsLoaded && len(fresh) > 0 && a.Settings().NotifyConflicts {
+			title, msg := "New sync conflicts", fmt.Sprintf("%d new conflicts. Click to review.", len(fresh))
+			if len(fresh) == 1 {
+				c := fresh[0]
+				title, msg = "New sync conflict",
+					fmt.Sprintf("%s in %s - %s's version was kept as a copy. Click to review.", path.Base(c.Original), c.FolderLabel, c.DeviceName)
+			}
+			if a.notify("conflicts", title, msg) {
+				a.ui.SetBalloonPage(pageConflicts)
+			}
+		}
+		a.conflictsLoaded = true // the ones already there at start are not news
 	}
 }
 
@@ -252,7 +264,7 @@ func (a *trayApp) conflictRefresher() {
 func (a *trayApp) syncthingExited(unexpected bool, err error) {
 	a.st.SetRunning(false)
 	if unexpected && a.Settings().NotifyErrors {
-		a.tray.Notify("Syncthing stopped", "Syncthing stopped unexpectedly and is being restarted.")
+		a.notify("stopped", "Syncthing stopped", "Syncthing stopped unexpectedly and is being restarted.")
 	}
 }
 

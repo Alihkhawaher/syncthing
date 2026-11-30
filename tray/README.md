@@ -34,9 +34,12 @@ The tooltip says what is happening ("Syncing D:\Developments 42% · 1 of 1 devic
 right-click menu has Open, Conflicts, Syncthing's web settings, Pause/Resume all, Rescan all, Restart
 Syncthing and Quit.
 
-**Notifications.** A Windows notification for new conflicts (click it to go straight to them), sync
-errors, Syncthing stopping unexpectedly, and a device that has been disconnected for 2 minutes (brief
-reconnects are normal, so they stay quiet). Each kind can be turned off.
+**Notifications, rarely.** At most **one notification a day**, shared by every kind (Settings: "At
+most one notification every N hours"; 0 = no limit). The kinds: new conflicts (click it to go straight
+to them), sync errors that are still there a minute later (Syncthing's error count drops and returns on
+every retry), Syncthing stopping unexpectedly, and a device disconnected for 2 minutes. Each kind can
+also be turned off. Whatever is held back stays visible on the tray icon (red, amber dot) and in the
+window, and is logged in `sttray.log`.
 
 **Overview.** Overall state, files and size, devices connected, conflicts, and the engine's own CPU,
 memory and disk priority. Then each folder with its state, progress, files still to sync and errors
@@ -116,6 +119,7 @@ uses `local\<PC name>\` next to itself.
 | `env` | `STUSNJOURNAL=1`, `GOMAXPROCS=2` | Added to Syncthing's environment |
 | `startSyncthing` | `true` | Run Syncthing; `false` only shows one that is already running |
 | `notifyConflicts`, `notifyErrors`, `notifyDevices` | `true` | Notification switches |
+| `notifyEveryHours` | `24` | At most one notification of any kind per this many hours; `0` = no limit |
 
 Useful `env` entries for this fork: `STUSNJOURNAL=1` (NTFS change journal: no full scan at start-up),
 `GOMAXPROCS=2` (never more than two cores), `STIOPRIORITY=verylow|low|normal` (disk priority, default
@@ -162,6 +166,7 @@ No C compiler needed. Screenshots for this page: `tools\screenshot.ps1 -Out docs
 | `supervisor.go` | Runs `syncthing.exe` hidden, restarts it, stops it cleanly |
 | `client.go` | Syncthing REST API and event stream (API key read from Syncthing's `config.xml`) |
 | `state.go` | Folders, devices, conflicts and activity, kept current from events |
+| `notify.go` | The shared notification budget and the "still there after a minute" check for errors |
 | `tray_windows.go`, `icons.go` | Win32 notification-area icon, menu, notifications; icons drawn in code |
 | `window_windows.go` | Dark title bar and window icon |
 | `shell_windows.go` | Open files, reveal in Explorer, start with Windows |
