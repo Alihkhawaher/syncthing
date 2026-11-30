@@ -101,6 +101,15 @@ func (a *trayApp) pendingRefresher() {
 			log.Println("pending devices:", err)
 			continue
 		}
+		in := map[string]bool{}
+		for _, p := range list {
+			in[p.DeviceID] = true
+		}
+		for id := range tried {
+			if !in[id] {
+				delete(tried, id) // gone (accepted, dismissed): asking again is news at once
+			}
+		}
 		var fresh []PendingDevice
 		for _, p := range a.st.SetPendingDevices(list) {
 			if time.Since(tried[p.DeviceID]) > time.Hour {

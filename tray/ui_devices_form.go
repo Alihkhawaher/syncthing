@@ -173,6 +173,10 @@ func (f *deviceForm) handle(gtx C, u *UI, p *devicesPage, snap Snapshot, data de
 	}
 	if f.close.Clicked(gtx) {
 		f.open = false
+		// A save still running now reports on the page, not in this form.
+		p.mu.Lock()
+		f.gen++
+		p.mu.Unlock()
 		return
 	}
 	if f.advClk.Clicked(gtx) {
@@ -243,7 +247,7 @@ func (f *deviceForm) handle(gtx C, u *UI, p *devicesPage, snap Snapshot, data de
 	case f.edit:
 		msg = name + " is saved."
 		if drops := f.untrustedDrops(); len(drops) > 0 {
-			msg += " As an untrusted device it no longer gets " + strings.Join(drops, ", ") + " (no files were deleted)."
+			msg += " As an untrusted device it no longer gets " + strings.Join(drops, ", ") + " unless a folder has a password for it (no files were deleted)."
 		}
 	case f.accept:
 		msg = name + " is accepted. It connects within a minute."
@@ -441,7 +445,7 @@ func (f *deviceForm) layout(gtx C, u *UI, p *devicesPage, snap Snapshot, data de
 	case f.untrusted.Value:
 		txt := "An untrusted device only gets folders with a password, set per folder in Syncthing's web page; this form doesn't share folders with it."
 		if drops := f.untrustedDrops(); len(drops) > 0 {
-			txt = "Saving it as untrusted stops sharing " + strings.Join(drops, ", ") + " with it: Syncthing shares folders with an untrusted device only with a password (set per folder in Syncthing's web page). No files are deleted."
+			txt = "Saving it as untrusted stops sharing " + strings.Join(drops, ", ") + " with it, unless a folder already has a password for it: Syncthing shares folders with an untrusted device only with a password (set per folder in Syncthing's web page). No files are deleted."
 		}
 		items = append(items, lbl(th, 12, txt, cAmber).Layout)
 	default:
