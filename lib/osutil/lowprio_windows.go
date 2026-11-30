@@ -9,17 +9,42 @@ package osutil
 import (
 	"fmt"
 	"os"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
 
-// processModeBackgroundBegin is PROCESS_MODE_BACKGROUND_BEGIN: besides the
-// CPU priority it lowers the process's I/O priority to very low and its
-// memory priority to low, so a scan or sync yields the disk to interactive
-// programs. A BELOW_NORMAL or IDLE priority class alone leaves I/O at normal
-// priority, which is why Syncthing can still make a PC stutter while
-// "low priority".
-const processModeBackgroundBegin = 0x00100000
+// A BELOW_NORMAL or IDLE priority class alone leaves I/O and memory at
+// normal priority, which is why Syncthing can still make a PC stutter while
+// "low priority". So also lower the process's I/O priority and its memory
+// (page) priority.
+//
+// Not PROCESS_MODE_BACKGROUND_BEGIN: its "very low" I/O priority is
+// throttled even on an idle disk (a 150k-file scan ran at 0.15 cores and
+// 140 reads/s with the disk 98% idle). "Low" yields to normal-priority I/O
+// without that throttling.
+//
+// STIOPRIORITY=verylow|low|normal chooses the I/O priority (default low).
+const (
+	processIoPriority     = 33 // PROCESSINFOCLASS ProcessIoPriority
+	processMemoryPriority = 0  // PROCESS_INFORMATION_CLASS ProcessMemoryPriority
+	memoryPriorityLow     = 2  // MEMORY_PRIORITY_LOW
+)
+
+var procSetProcessInformation = windows.NewLazySystemDLL("kernel32.dll").NewProc("SetProcessInformation")
+
+func lowerIOAndMemoryPriority(handle windows.Handle) {
+	io := uint32(1) // IoPriorityLow
+	switch os.Getenv("STIOPRIORITY") {
+	case "verylow":
+		io = 0
+	case "normal":
+		io = 2
+	}
+	_ = windows.NtSetInformationProcess(handle, processIoPriority, unsafe.Pointer(&io), uint32(unsafe.Sizeof(io)))
+	mem := uint32(memoryPriorityLow)
+	_, _, _ = procSetProcessInformation.Call(uintptr(handle), processMemoryPriority, uintptr(unsafe.Pointer(&mem)), unsafe.Sizeof(mem))
+}
 
 // SetLowPriority lowers the process CPU scheduling priority, and possibly
 // I/O priority depending on the platform and OS.
@@ -30,15 +55,9 @@ func SetLowPriority() error {
 	}
 	defer windows.CloseHandle(handle)
 
-	// Background mode can only be set by the process itself, so do it even
-	// when a launcher already lowered the priority class. Opt out with
-	// STNOBACKGROUNDMODE=1.
-	if os.Getenv("STNOBACKGROUNDMODE") == "" {
-		if err := windows.SetPriorityClass(handle, processModeBackgroundBegin); err == nil {
-			return nil
-		}
-		// Falls through to the plain priority class below.
-	}
+	// Done even when a launcher already lowered the priority class: only
+	// the class is inherited from a launcher, not I/O or memory priority.
+	lowerIOAndMemoryPriority(handle)
 
 	if cur, err := windows.GetPriorityClass(handle); err == nil && (cur == windows.IDLE_PRIORITY_CLASS || cur == windows.BELOW_NORMAL_PRIORITY_CLASS) {
 		// We're done here.

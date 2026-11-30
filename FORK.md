@@ -29,11 +29,14 @@ The journal size matters: Windows' default (32 MB) can cover only hours on a bus
 Code: `lib/fs/usn_windows.go`, `lib/fs/basicfs_watch_usn_windows.go`, `lib/model/folder_usn.go`;
 tests in `lib/fs/usn_windows_test.go`.
 
-## 2. Background mode for low priority (default; opt out: `STNOBACKGROUNDMODE=1`)
+## 2. Low I/O and memory priority (default with `setLowPriority`)
 
 Upstream's `setLowPriority` only lowers the CPU priority class on Windows; disk and memory priority stay
-normal, so scans and syncs can still make a PC stutter. This fork also enters
-`PROCESS_MODE_BACKGROUND_BEGIN` (I/O priority very low, memory priority low).
+normal, so scans and syncs can still make a PC stutter. This fork also sets I/O priority **low** and memory
+(page) priority low. `STIOPRIORITY=verylow|low|normal` changes the I/O level.
+
+Not `PROCESS_MODE_BACKGROUND_BEGIN`: its very-low I/O priority is throttled even on an idle disk (a
+150k-file scan ran at 0.15 cores and 140 reads/s with the disk 98% idle).
 Code: `lib/osutil/lowprio_windows.go`.
 
 ## Building (Windows)

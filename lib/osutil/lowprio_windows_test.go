@@ -13,23 +13,32 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// TestSetLowPriorityLowersIO checks that SetLowPriority puts the process in
-// background mode: I/O priority very low (0), not just a lower CPU class.
-func TestSetLowPriorityLowersIO(t *testing.T) {
-	t.Setenv("STNOBACKGROUNDMODE", "")
-	if err := SetLowPriority(); err != nil {
-		t.Fatal(err)
-	}
-	defer windows.SetPriorityClass(windows.CurrentProcess(), 0x00200000) // PROCESS_MODE_BACKGROUND_END
-
-	const processIoPriority = 33 // PROCESSINFOCLASS ProcessIoPriority
-	var prio uint32
-	var n uint32
+func currentIOPriority(t *testing.T) uint32 {
+	t.Helper()
+	var prio, n uint32
 	if err := windows.NtQueryInformationProcess(windows.CurrentProcess(), processIoPriority, unsafe.Pointer(&prio), uint32(unsafe.Sizeof(prio)), &n); err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("I/O priority after SetLowPriority: %d (0 very low, 1 low, 2 normal)", prio)
-	if prio != 0 {
-		t.Errorf("I/O priority = %d, want 0 (very low)", prio)
+	return prio
+}
+
+// TestSetLowPriorityLowersIO checks that SetLowPriority lowers I/O priority
+// too, not just the CPU priority class, and honours STIOPRIORITY.
+func TestSetLowPriorityLowersIO(t *testing.T) {
+	normal := uint32(2)
+	defer windows.NtSetInformationProcess(windows.CurrentProcess(), processIoPriority, unsafe.Pointer(&normal), 4)
+	defer windows.SetPriorityClass(windows.CurrentProcess(), windows.NORMAL_PRIORITY_CLASS)
+
+	for _, tc := range []struct {
+		env  string
+		want uint32
+	}{{"", 1}, {"verylow", 0}, {"normal", 2}} {
+		t.Setenv("STIOPRIORITY", tc.env)
+		if err := SetLowPriority(); err != nil {
+			t.Fatal(err)
+		}
+		if got := currentIOPriority(t); got != tc.want {
+			t.Errorf("STIOPRIORITY=%q: I/O priority %d, want %d", tc.env, got, tc.want)
+		}
 	}
 }
