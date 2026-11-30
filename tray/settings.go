@@ -8,8 +8,13 @@ import (
 	"strings"
 )
 
-// Settings live in settings.json next to sttray.exe (installDir), with the
-// logs in installDir\logs. Nothing goes to %APPDATA%.
+// Settings live in settings.json in the data folder, with the logs in its
+// logs\ subfolder. Nothing goes to %APPDATA%.
+//
+// Data folder: <project>\local\<COMPUTERNAME> when sttray.exe runs from
+// <project>\bin, else <exe folder>\local\<COMPUTERNAME>. The project folder
+// is synced between PCs, so each PC keeps its own settings under its own
+// name (Ali, 2026-11-30); its logs\ subfolder is excluded from syncing.
 type Settings struct {
 	// SyncthingPath is the syncthing.exe to run. Empty: syncthing.exe next to
 	// sttray.exe.
@@ -49,8 +54,24 @@ func installDir() string {
 	return filepath.Dir(exe)
 }
 
-func settingsPath() string { return filepath.Join(installDir(), "settings.json") }
-func logsDir() string      { return filepath.Join(installDir(), "logs") }
+func dataDir() string { return dataDirFor(defaultProject()) }
+
+func dataDirFor(project string) string {
+	return filepath.Join(project, "local", computerName())
+}
+
+func computerName() string {
+	if n := os.Getenv("COMPUTERNAME"); n != "" {
+		return strings.ToUpper(n)
+	}
+	if n, err := os.Hostname(); err == nil && n != "" {
+		return strings.ToUpper(n)
+	}
+	return "THIS-PC"
+}
+
+func settingsPath() string { return filepath.Join(dataDir(), "settings.json") }
+func logsDir() string      { return filepath.Join(dataDir(), "logs") }
 
 func loadSettings() Settings {
 	s := defaultSettings()
@@ -68,6 +89,9 @@ func loadSettings() Settings {
 func (s Settings) save() error {
 	bs, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dataDir(), 0o755); err != nil {
 		return err
 	}
 	tmp := settingsPath() + ".tmp"

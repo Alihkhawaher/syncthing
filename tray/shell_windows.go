@@ -1,12 +1,13 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os/exec"
-	"strings"
 	"syscall"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
 
 // openPath opens a file or folder (or URL) with its default program.
@@ -27,31 +28,39 @@ func revealInExplorer(p string) error {
 	return cmd.Start()
 }
 
-const taskName = "Syncthing Tray"
+const autostartName = "Syncthing Tray"
 
-// Start with Windows uses a per-user logon task (no admin): it starts sttray
-// outside of whatever launched it, with a normal user context.
+// Start with Windows uses the per-user Run key, like SyncTrayzor did. (A
+// scheduled task "at log on" needs administrator rights to create.)
 func autostartEnabled() bool {
-	out, err := hiddenCmd("schtasks", "/Query", "/TN", taskName).CombinedOutput()
-	return err == nil && strings.Contains(string(out), taskName)
+	k, err := registry.OpenKey(registry.CURRENT_USER, runKey, registry.QUERY_VALUE)
+	if err != nil {
+		return false
+	}
+	defer k.Close()
+	_, _, err = k.GetStringValue(autostartName)
+	return err == nil
 }
 
 func setAutostart(on bool, exe string) error {
+	k, err := registry.OpenKey(registry.CURRENT_USER, runKey, registry.SET_VALUE|registry.QUERY_VALUE)
+	if err != nil {
+		return err
+	}
+	defer k.Close()
 	if !on {
-		if !autostartEnabled() {
-			return nil
-		}
-		out, err := hiddenCmd("schtasks", "/Delete", "/TN", taskName, "/F").CombinedOutput()
-		if err != nil {
-			return fmt.Errorf("%v: %s", err, out)
+		if err := k.DeleteValue(autostartName); err != nil && !errors.Is(err, registry.ErrNotExist) {
+			return err
 		}
 		return nil
 	}
-	out, err := hiddenCmd("schtasks", "/Create", "/TN", taskName, "/TR", `"`+exe+`"`, "/SC", "ONLOGON", "/RL", "LIMITED", "/F").CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("%v: %s", err, out)
-	}
-	return nil
+	return k.SetStringValue(autostartName, `"`+exe+`"`)
+}
+
+// launchDetached starts exe through Explorer, so it runs as if started by
+// the user and is not a child of whatever ran the installer.
+func launchDetached(exe string) error {
+	return hiddenCmd("explorer.exe", exe).Start()
 }
 
 func hiddenCmd(name string, args ...string) *exec.Cmd {

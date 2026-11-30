@@ -9,6 +9,8 @@
 coverage.out
 files/pidx
 bin
+# This PC's Syncthing Tray settings and logs (bin\sttray.exe uses ..\local)
+/local/
 perfstats*.csv
 coverage.xml
 syncthing.sig

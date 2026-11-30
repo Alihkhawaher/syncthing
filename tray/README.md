@@ -63,26 +63,51 @@ changes.
 
 ![Activity](docs/screenshots/activity.png)
 
-**Settings.** Start with Windows (a per-user sign-in task, no admin rights), run Syncthing or only
+**Settings.** Start with Windows (your user's start-up list, no admin rights), run Syncthing or only
 attach to one already running, the three notification switches, and the engine: which `syncthing.exe`,
 its configuration folder, and its environment.
 
 ![Settings](docs/screenshots/settings.png)
 
-## Install
+## Install and uninstall
 
-1. Put `sttray.exe` and the fork's `syncthing.exe` in one folder.
-2. Run `sttray.exe`. It starts Syncthing hidden, with its usual configuration
-   (`%LOCALAPPDATA%\Syncthing`), so existing folders and devices carry on as they are.
-3. In Settings, turn on **Start with Windows**.
+Everything lives in the project folder:
 
-If a Syncthing is already running (for example from SyncTrayzor), the tray attaches to it instead of
-starting a second one. Quit SyncTrayzor and remove it from start-up when switching.
+```
+D:\Developments\syncthing\
+  bin\                 sttray.exe, syncthing.exe          (each PC its own; not synced, git-ignored)
+  local\OFFICE-PC\    this PC's settings.json, install-state.json
+  local\OFFICE-PC\        the other PC's                      (synced, so both are visible; git-ignored)
+  local\<PC>\logs\     sttray.log, syncthing.log, setup.log (not synced: they change constantly)
+```
+
+Settings are kept per PC name because the project folder itself is synced between the PCs: each PC
+writes only its own folder, so there is nothing to conflict. The Syncthing ignore lines are
+`/syncthing/bin` and `/syncthing/local/*/logs` (in the synced folder's `.stignore`, on both PCs).
+
+```
+bin\sttray.exe install     # first time, or to update after a build
+bin\sttray.exe uninstall   # --purge also removes this PC's local\<PC> folder
+```
+
+**install** quits a running Syncthing Tray, closes SyncTrayzor and stops it starting at sign-in
+(remembered, so uninstall can put it back), copies `sttray.exe` and the fork's `syncthing.exe` into
+`bin\` (a running copy is renamed out of the way), writes default settings if there are none, adds
+Syncthing Tray to your start-up list (the per-user Run key, no admin rights) and starts it. A window
+lists what it did; the details go to `local\<PC>\logs\setup.log`.
+
+**uninstall** quits the tray (which stops its Syncthing cleanly), removes it from start-up, puts
+SyncTrayzor's start-up back if install removed it and SyncTrayzor is still installed, and removes the
+programs from `bin\`. Syncthing's own configuration and database (`%LOCALAPPDATA%\Syncthing`) are never
+touched by either.
+
+If a Syncthing is already running, the tray attaches to it instead of starting a second one.
 
 ## Settings file
 
-`settings.json` next to `sttray.exe`; the logs go to `logs\` beside it (`sttray.log`, and
-`syncthing.log` rotated at 10 MB, three old files kept).
+`local\<PC name>\settings.json`; the logs go to `local\<PC name>\logs\` (`sttray.log`, `setup.log`,
+and `syncthing.log` rotated at 10 MB with three old files kept). Run outside a `bin` folder, sttray
+uses `local\<PC name>\` next to itself.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -102,6 +127,8 @@ low).
 sttray.exe                   start, or show the running one's window
 sttray.exe --show=conflicts  open on a page: overview, conflicts, activity, settings
 sttray.exe --dump            the running one writes all goroutine stacks to logs\sttray.log
+sttray.exe install           install into <project>\bin (see above)
+sttray.exe uninstall         remove it (--purge: also this PC's settings and logs)
 ```
 
 ## Building
@@ -130,11 +157,14 @@ No C compiler needed. Screenshots for this page: `tools\screenshot.ps1 -Out docs
 | File | What |
 |---|---|
 | `main.go`, `app.go` | Start-up, single instance, tray menu, notifications, wiring |
+| `install_windows.go` | `install` / `uninstall` |
+| `settings.go` | `settings.json`, the per-PC data folder |
 | `supervisor.go` | Runs `syncthing.exe` hidden, restarts it, stops it cleanly |
 | `client.go` | Syncthing REST API and event stream (API key read from Syncthing's `config.xml`) |
 | `state.go` | Folders, devices, conflicts and activity, kept current from events |
 | `tray_windows.go`, `icons.go` | Win32 notification-area icon, menu, notifications; icons drawn in code |
 | `window_windows.go` | Dark title bar and window icon |
+| `shell_windows.go` | Open files, reveal in Explorer, start with Windows |
 | `procstats_windows.go` | Engine CPU, memory, priority class and disk priority |
 | `ui*.go` | The window: design kit, Overview, Conflicts, Activity, Settings |
 | `diff.go` | Line diff (Myers) for the conflict comparison |

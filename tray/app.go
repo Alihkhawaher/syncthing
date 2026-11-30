@@ -68,6 +68,7 @@ func newTrayApp(s Settings) *trayApp {
 			a.ui.Open(page(p))
 		},
 		onBalloon: func() { a.ui.Open(a.ui.balloonPage()) },
+		onQuit:    a.Quit,
 	}
 	return a
 }

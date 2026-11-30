@@ -6,6 +6,8 @@
 //	sttray.exe                   start (or, if running, show its window)
 //	sttray.exe --show=conflicts  open the window on a page: overview,
 //	                             conflicts, activity or settings
+//	sttray.exe install           install into <project>\bin (+ local\), see install_windows.go
+//	sttray.exe uninstall         remove it again (--purge: also settings and logs)
 package main
 
 import (
@@ -23,6 +25,9 @@ var pageNames = map[string]page{
 }
 
 func main() {
+	if runSetup(os.Args[1:]) {
+		return
+	}
 	show := -1
 	for _, arg := range os.Args[1:] {
 		if v, ok := strings.CutPrefix(arg, "--show="); ok {

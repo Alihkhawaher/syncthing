@@ -58,6 +58,7 @@ const (
 	wmTrayBalloon   = wmApp + 3
 	wmShowWindowCmd = wmApp + 4 // sent by a second sttray.exe
 	wmTrayQuit      = wmApp + 5
+	wmAppQuit       = wmApp + 6 // sent by "sttray.exe uninstall/install": quit the whole app
 	wmCommand       = 0x0111
 	wmContextMenu   = 0x007B
 	wmLButtonUp     = 0x0202
@@ -158,7 +159,20 @@ type Tray struct {
 	onCommand func(id int)
 	onOpen    func()
 	onShow    func(page int) // from a second sttray.exe
+	onQuit    func()         // from the installer
 	onBalloon func()
+}
+
+// askRunningToQuit asks a running sttray.exe to quit (it stops the Syncthing
+// it runs first). It reports whether one was found.
+func askRunningToQuit() bool {
+	cls, _ := windows.UTF16PtrFromString(trayClassName)
+	w, _, _ := pFindWindowW.Call(uintptr(unsafe.Pointer(cls)), 0)
+	if w == 0 {
+		return false
+	}
+	pPostMessageW.Call(w, wmAppQuit, 0, 0)
+	return true
 }
 
 var theTray *Tray
@@ -258,6 +272,11 @@ func trayWndProc(hwnd uintptr, msg uint32, wparam, lparam uintptr) uintptr {
 	case wmTrayQuit:
 		t.remove()
 		pDestroyWindow.Call(hwnd)
+		return 0
+	case wmAppQuit:
+		if t.onQuit != nil {
+			go t.onQuit()
+		}
 		return 0
 	case wmDestroy:
 		pPostQuitMessage.Call(0)

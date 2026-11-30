@@ -120,7 +120,7 @@ func (p *settingsPage) layout(gtx C, u *UI, snap Snapshot) D {
 
 	p.list.Axis = layout.Vertical
 	sections := []layout.Widget{
-		func(gtx C) D { return header(th, gtx, "Settings", "Saved next to sttray.exe in "+installDir()) },
+		func(gtx C) D { return header(th, gtx, "Settings", "This PC's settings and logs: "+dataDir()) },
 		func(gtx C) D {
 			return card(th, gtx, "General", func(gtx C) D {
 				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
@@ -131,7 +131,7 @@ func (p *settingsPage) layout(gtx C, u *UI, snap Snapshot) D {
 						if !known {
 							return toggleRow(th, gtx, &p.autostart, "Start with Windows", "Checking…", false)
 						}
-						return toggleRow(th, gtx, &p.autostart, "Start with Windows", "A per-user sign-in task; no admin rights needed.", true)
+						return toggleRow(th, gtx, &p.autostart, "Start with Windows", "Starts when you sign in (your user's start-up list; no admin rights needed).", true)
 					}),
 					layout.Rigid(func(gtx C) D {
 						return toggleRow(th, gtx, &p.startSyncthing, "Run Syncthing", "Start Syncthing with the tray and restart it if it stops. Off: only show a Syncthing that is already running.", true)

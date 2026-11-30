@@ -85,8 +85,15 @@ cd tray
 go build -trimpath -ldflags "-H windowsgui -s -w" -o sttray.exe .
 ```
 
-Put `sttray.exe` and the fork's `syncthing.exe` in one folder and run `sttray.exe`; it starts Syncthing
-with `STUSNJOURNAL=1` and a two-core cap by default.
+Then install both into `bin\` (this PC's settings and logs go to `local\<PC name>\`):
+
+```
+go build -trimpath -ldflags "-H windowsgui -s -w" -o ..\bin\sttray.exe .
+..\bin\sttray.exe install
+```
+
+It starts Syncthing with `STUSNJOURNAL=1` and a two-core cap by default. See
+[tray/README.md](tray/README.md#install-and-uninstall).
 
 ## Background
 
