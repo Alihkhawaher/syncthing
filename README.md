@@ -28,6 +28,8 @@ Syncthing, shows its state in the notification area, and has a window with:
 
 | | |
 |---|---|
+| ![Folders](tray/docs/screenshots/folders.png) | **Folders**: every folder with its state, size, devices and last scan; add one by picking it in Explorer, share it, set versioning and options in plain words, stop syncing (files stay), accept folders other devices offer. |
+| ![Ignore list](tray/docs/screenshots/ignores.png) | **Ignore list**: each pattern explained in plain words, flags as switches, add by typing or by picking a file, ready-made lists (Windows junk, developer folders), a path tester, and a text mode. |
 | ![Conflicts](tray/docs/screenshots/conflicts.png) | **Conflicts**: every conflict copy with both versions side by side, a line-by-line comparison, and one-click fixes for one file or a selection. |
 | ![Activity](tray/docs/screenshots/activity.png) | **Activity**: what changed recently, on this PC and on your other devices, as a table with filters; problems are marked with their reason. |
 | ![Settings](tray/docs/screenshots/settings.png) | **Settings**: start with Windows, run or attach to Syncthing, notification limits (at most one a day by default), and the engine's options. |

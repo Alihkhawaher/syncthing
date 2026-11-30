@@ -125,6 +125,7 @@ type FolderConfig struct {
 	Label   string `json:"label"`
 	Path    string `json:"path"`
 	Paused  bool   `json:"paused"`
+	Type    string `json:"type"`
 	Devices []struct {
 		DeviceID string `json:"deviceID"`
 	} `json:"devices"`

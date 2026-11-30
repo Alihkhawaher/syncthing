@@ -1,0 +1,259 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"path/filepath"
+	"strconv"
+	"strings"
+)
+
+// folderAPI is what the Folders page needs from Syncthing. liveFolders is
+// the real one; demoFolders (demo_folders.go) keeps made-up data in memory
+// for --demo.
+type folderAPI interface {
+	Settings(ctx context.Context, id string) (FolderSettings, error)
+	Defaults(ctx context.Context) (f FolderSettings, ignores []string, home string, err error)
+	Add(ctx context.Context, f FolderSettings, ignores []string) error
+	Patch(ctx context.Context, id string, patch map[string]any) error
+	Remove(ctx context.Context, id string) error
+	Stats(ctx context.Context) (map[string]FolderStats, error)
+	Ignores(ctx context.Context, id string) (IgnoreFile, error)
+	SetIgnores(ctx context.Context, id string, lines []string) (IgnoreFile, error)
+	Accept(ctx context.Context, p PendingFolder, path string, base FolderSettings) (existing bool, err error)
+	Dismiss(ctx context.Context, p PendingFolder) error
+	IgnorePending(ctx context.Context, p PendingFolder) error
+	Rescan(ctx context.Context, id string) error
+	SetPaused(ctx context.Context, id string, paused bool) error
+}
+
+var errNotRunning = errors.New("Syncthing is not running")
+
+type liveFolders struct{ a *trayApp }
+
+func (l liveFolders) c() (*Client, error) {
+	c := l.a.getClient()
+	if c == nil {
+		return nil, errNotRunning
+	}
+	return c, nil
+}
+
+func (l liveFolders) Settings(ctx context.Context, id string) (FolderSettings, error) {
+	c, err := l.c()
+	if err != nil {
+		return FolderSettings{}, err
+	}
+	return c.FolderSettings(ctx, id)
+}
+
+func (l liveFolders) Defaults(ctx context.Context) (FolderSettings, []string, string, error) {
+	c, err := l.c()
+	if err != nil {
+		return FolderSettings{}, nil, "", err
+	}
+	f, err := c.DefaultFolderSettings(ctx)
+	if err != nil {
+		return f, nil, "", err
+	}
+	ign, _ := c.DefaultIgnores(ctx) // older Syncthing: none
+	home, _ := c.HomeDir(ctx)
+	return f, ign, home, nil
+}
+
+// Add adds the folder. With an ignore list, the folder is added paused,
+// gets its list, and only then starts, so its first scan already skips what
+// the list ignores.
+func (l liveFolders) Add(ctx context.Context, f FolderSettings, ignores []string) error {
+	c, err := l.c()
+	if err != nil {
+		return err
+	}
+	if len(ignoreLinesText(parseIgnoreLines(ignores))) == 0 {
+		return c.AddFolder(ctx, f)
+	}
+	wantPaused := f.Paused
+	f.Paused = true
+	if err := c.AddFolder(ctx, f); err != nil {
+		return err
+	}
+	if _, err := c.SetIgnores(ctx, f.ID, ignores); err != nil {
+		return errors.New("the folder was added but is paused, because its ignore list could not be saved: " + err.Error())
+	}
+	if !wantPaused {
+		return c.PatchFolder(ctx, f.ID, map[string]any{"paused": false})
+	}
+	return nil
+}
+
+func (l liveFolders) Patch(ctx context.Context, id string, patch map[string]any) error {
+	c, err := l.c()
+	if err != nil {
+		return err
+	}
+	return c.PatchFolder(ctx, id, patch)
+}
+
+func (l liveFolders) Remove(ctx context.Context, id string) error {
+	c, err := l.c()
+	if err != nil {
+		return err
+	}
+	return c.RemoveFolder(ctx, id)
+}
+
+func (l liveFolders) Stats(ctx context.Context) (map[string]FolderStats, error) {
+	c, err := l.c()
+	if err != nil {
+		return nil, err
+	}
+	return c.FolderStatsAll(ctx)
+}
+
+func (l liveFolders) Ignores(ctx context.Context, id string) (IgnoreFile, error) {
+	c, err := l.c()
+	if err != nil {
+		return IgnoreFile{}, err
+	}
+	return c.Ignores(ctx, id)
+}
+
+func (l liveFolders) SetIgnores(ctx context.Context, id string, lines []string) (IgnoreFile, error) {
+	c, err := l.c()
+	if err != nil {
+		return IgnoreFile{}, err
+	}
+	return c.SetIgnores(ctx, id, lines)
+}
+
+func (l liveFolders) Accept(ctx context.Context, p PendingFolder, path string, base FolderSettings) (bool, error) {
+	c, err := l.c()
+	if err != nil {
+		return false, err
+	}
+	return c.AcceptPendingFolder(ctx, p, path, base)
+}
+
+func (l liveFolders) Dismiss(ctx context.Context, p PendingFolder) error {
+	c, err := l.c()
+	if err != nil {
+		return err
+	}
+	return c.DismissPendingFolder(ctx, p.ID, p.Device)
+}
+
+func (l liveFolders) IgnorePending(ctx context.Context, p PendingFolder) error {
+	c, err := l.c()
+	if err != nil {
+		return err
+	}
+	return c.IgnorePendingFolder(ctx, p)
+}
+
+func (l liveFolders) Rescan(ctx context.Context, id string) error {
+	c, err := l.c()
+	if err != nil {
+		return err
+	}
+	return c.Rescan(ctx, id)
+}
+
+func (l liveFolders) SetPaused(ctx context.Context, id string, paused bool) error {
+	c, err := l.c()
+	if err != nil {
+		return err
+	}
+	return c.SetFolderPaused(ctx, id, paused)
+}
+
+// --- helpers for new folders ---
+
+// newFolderID makes an ID like Syncthing's web page does: "abcde-fghij".
+func newFolderID() string {
+	const chars = "abcdefghijklmnopqrstuvwxyz0123456789"
+	b := make([]byte, 10)
+	_, _ = rand.Read(b)
+	out := make([]byte, 0, 11)
+	for i, x := range b {
+		if i == 5 {
+			out = append(out, '-')
+		}
+		out = append(out, chars[int(x)%len(chars)])
+	}
+	return string(out)
+}
+
+// cleanPath normalises a folder path for comparing: no trailing separator,
+// one kind of separator, case-insensitive (Windows).
+func cleanPath(p string) string {
+	p = filepath.Clean(strings.TrimSpace(p))
+	return strings.ToLower(strings.TrimRight(p, `\/`))
+}
+
+// pathInside tells whether p is inside (or equal to) dir.
+func pathInside(p, dir string) bool {
+	p, dir = cleanPath(p), cleanPath(dir)
+	if p == dir {
+		return true
+	}
+	if !strings.HasSuffix(dir, `\`) {
+		dir += `\`
+	}
+	return strings.HasPrefix(p, dir)
+}
+
+// expandTilde turns "~" or "~\x" into a path under home.
+func expandTilde(p, home string) string {
+	if home == "" {
+		return p
+	}
+	if p == "~" {
+		return home
+	}
+	if strings.HasPrefix(p, `~\`) || strings.HasPrefix(p, "~/") {
+		return filepath.Join(home, p[2:])
+	}
+	return p
+}
+
+// safeName makes a label usable as a folder name.
+func safeName(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if strings.ContainsRune(`<>:"/\|?*`, r) || r < 32 {
+			return '_'
+		}
+		return r
+	}, strings.TrimSpace(s))
+	s = strings.TrimRight(s, ". ")
+	if s == "" {
+		s = "Shared folder"
+	}
+	return s
+}
+
+// suggestPath is where a folder offered by another device goes by default:
+// Syncthing's default folder location (usually the user's home) plus its
+// name, avoiding a folder already synced.
+func suggestPath(def FolderSettings, home, name string, existing []string) string {
+	base := expandTilde(strings.TrimSpace(def.Path), home)
+	if base == "" {
+		base = home
+	}
+	p := filepath.Join(base, safeName(name))
+	cand := p
+	for i := 2; i < 100; i++ {
+		clash := false
+		for _, e := range existing {
+			if cleanPath(e) == cleanPath(cand) {
+				clash = true
+				break
+			}
+		}
+		if !clash {
+			return cand
+		}
+		cand = p + " (" + strconv.Itoa(i) + ")"
+	}
+	return cand
+}

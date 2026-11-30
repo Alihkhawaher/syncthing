@@ -30,6 +30,8 @@ func (o Overall) String() string {
 type FolderView struct {
 	ID, Label, Path string
 	Paused          bool
+	Type            string   // sendreceive, sendonly, receiveonly, receiveencrypted
+	Devices         []string // device IDs it is shared with (this PC included)
 	Status          FolderStatus
 	Completion      float64 // our own completion, 0..100
 }
@@ -79,6 +81,7 @@ type State struct {
 	deviceList []string
 	conflicts  []Conflict
 	activity   []Activity
+	pending    []PendingFolder // folders other devices offer to share
 	lastErr    string
 	proc       ProcStats
 
@@ -94,6 +97,7 @@ type Snapshot struct {
 	Devices   []DeviceView
 	Conflicts []Conflict
 	Activity  []Activity
+	Pending   []PendingFolder // folder share requests from other devices
 	Overall   Overall
 	Detail    string // one line for the tooltip/header
 	Proc      ProcStats
@@ -125,6 +129,7 @@ func (s *State) Snapshot() Snapshot {
 	}
 	snap.Conflicts = append(snap.Conflicts, s.conflicts...)
 	snap.Activity = append(snap.Activity, s.activity...)
+	snap.Pending = append(snap.Pending, s.pending...)
 	snap.Overall, snap.Detail = s.overallLocked()
 	return snap
 }
@@ -189,7 +194,10 @@ func (s *State) Reload(ctx context.Context, c *Client) error {
 	folders := map[string]*FolderView{}
 	var folderList []string
 	for _, fc := range cfg.Folders {
-		fv := &FolderView{ID: fc.ID, Label: fc.Label, Path: fc.Path, Paused: fc.Paused, Completion: 100}
+		fv := &FolderView{ID: fc.ID, Label: fc.Label, Path: fc.Path, Paused: fc.Paused, Type: fc.Type, Completion: 100}
+		for _, d := range fc.Devices {
+			fv.Devices = append(fv.Devices, d.DeviceID)
+		}
 		if !fc.Paused {
 			if fs, err := c.FolderStatus(ctx, fc.ID); err == nil {
 				fv.Status = fs
@@ -206,6 +214,7 @@ func (s *State) Reload(ctx context.Context, c *Client) error {
 	devices := map[string]*DeviceView{}
 	var deviceList []string
 	conns, _ := c.Connections(ctx)
+	pending, _ := c.PendingFolders(ctx)
 	for _, dc := range cfg.Devices {
 		dv := &DeviceView{ID: dc.DeviceID, Name: dc.Name, Paused: dc.Paused}
 		if dv.Name == "" {
@@ -224,6 +233,7 @@ func (s *State) Reload(ctx context.Context, c *Client) error {
 	s.myID, s.version, s.startTime = st.MyID, ver.Version, st.StartTime
 	s.folders, s.folderList = folders, folderList
 	s.devices, s.deviceList = devices, deviceList
+	s.pending = pending
 	s.mu.Unlock()
 	s.notify()
 
@@ -338,7 +348,7 @@ func (s *State) Apply(ev Event) (fx EventEffects) {
 		s.notify()
 	}()
 	switch ev.Type {
-	case "ConfigSaved", "StartupComplete":
+	case "ConfigSaved", "StartupComplete", "PendingFoldersChanged":
 		fx.Reload = true
 
 	case "StateChanged":

@@ -4,6 +4,7 @@ go 1.27.3
 
 require (
 	gioui.org v0.10.3
+	github.com/gobwas/glob v0.2.3
 	golang.org/x/sys v0.50.0
 )
 
@@ -16,3 +17,5 @@ require (
 	golang.org/x/net v0.48.0 // indirect
 	golang.org/x/text v0.32.0 // indirect
 )
+
+replace github.com/gobwas/glob v0.2.3 => github.com/calmh/glob v0.0.0-20220615080505-1d823af5017b
