@@ -259,8 +259,10 @@ func (s *service) postDBConflictsResolve(w http.ResponseWriter, r *http.Request)
 		results = append(results, res)
 	}
 	if len(touched) > 0 {
-		// Record the changes now rather than waiting for the watcher.
-		_ = s.model.ScanFolderSubdirs(fcfg.ID, touched)
+		// Record the changes soon rather than waiting for the watcher, but
+		// don't hold the reply: a scan in progress (a full one can take many
+		// minutes) would block it until it finishes.
+		go func() { _ = s.model.ScanFolderSubdirs(fcfg.ID, touched) }()
 	}
 	sendJSON(w, results)
 }
