@@ -197,8 +197,12 @@ No C compiler needed.
 `tools\screenshot.ps1 -Out docs\screenshots\<page>.png -Class sttray-demo.exe`. The icon sheet:
 `STTRAY_ICONS_OUT=docs\screenshots\icons.png go test -run IconSheet .`
 
-**Live pairing test** (two throwaway Syncthings, loopback ports only, no discovery or relays; never the
-PC's own Syncthing): `set PAIRTEST_SYNCTHING=<this fork's syncthing.exe>` then
+When no window can be captured (the PC is locked, or over a remote session), the Devices screenshots
+can be drawn off-screen with Gio's headless renderer (no title bar):
+`set STTRAY_SHOTS_OUT=docs\screenshots` then `go test -tags shots -run Shots .`
+
+**Live pairing test** (two throwaway Syncthings on free loopback ports, no discovery or relays; each
+checked to be the instance of its own folder before anything is changed, never the PC's own Syncthing): `set PAIRTEST_SYNCTHING=<this fork's syncthing.exe>` then
 `go test -tags pairtest -run LivePairing -v .`. It pairs them through the Devices page's calls (add
 on one, accept the request on the other), syncs a file, edits, pauses, removes (files stay), ignores
 and un-ignores. Instances go to `..\.pairtest\<date-time>\`.

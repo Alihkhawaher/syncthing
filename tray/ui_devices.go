@@ -13,6 +13,7 @@ import (
 
 	"gioui.org/io/clipboard"
 	"gioui.org/layout"
+	"gioui.org/op"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 )
@@ -28,11 +29,12 @@ import (
 // devData is what the page fetches itself (the event-driven State has the
 // connections and the requests).
 type devData struct {
-	configs map[string]DeviceSettings // by device ID
-	folders []DevFolder
-	ignored []IgnoredDevice
-	nearby  []NearbyDevice
-	stats   map[string]DeviceStats
+	configs  map[string]DeviceSettings // by device ID
+	folders  []DevFolder
+	ignored  []IgnoredDevice
+	nearby   []NearbyDevice
+	stats    map[string]DeviceStats
+	defaults DeviceSettings // what Syncthing gives a new device
 }
 
 type devRowW struct {
@@ -50,11 +52,14 @@ type devicesPage struct {
 	loading   bool
 	lastLoad  time.Time
 	loadErr   string
+	again     bool // a refresh was asked for while one was running
 	status    string
 	statusErr bool
+	statusAt  time.Time
 	copiedAt  time.Time
 	busy      map[string]bool // device IDs with an action running
 	demoInit  bool
+	demoDlg   string // demo: the dialog to open (demo_devices.go)
 
 	list                widget.List
 	add, copyID, showID widget.Clickable
@@ -83,10 +88,17 @@ type devicesPage struct {
 // waiting for an answer to their request to connect.
 func (p *devicesPage) badge(snap Snapshot) int { return len(snap.PendingDevices) }
 
+// statusFor is how long an outcome stays on the page.
+const statusFor = 20 * time.Second
+
 func (p *devicesPage) setStatus(msg string, isErr bool) {
 	p.mu.Lock()
-	p.status, p.statusErr = msg, isErr
+	p.setStatusLocked(msg, isErr)
 	p.mu.Unlock()
+}
+
+func (p *devicesPage) setStatusLocked(msg string, isErr bool) {
+	p.status, p.statusErr, p.statusAt = msg, isErr, time.Now()
 }
 
 func (p *devicesPage) snapshotData() (devData, bool, string) {
@@ -100,7 +112,14 @@ func (p *devicesPage) snapshotData() (devData, bool, string) {
 // every 2 s with new transfer rates), and right after each change.
 func (p *devicesPage) refresh(u *UI, snap Snapshot, force bool) {
 	p.mu.Lock()
-	if p.loading || (!force && time.Since(p.lastLoad) < 5*time.Second) {
+	if p.loading {
+		// The running fetch may have started before a change: fetch again
+		// when it ends.
+		p.again = p.again || force
+		p.mu.Unlock()
+		return
+	}
+	if !force && time.Since(p.lastLoad) < 5*time.Second {
 		p.mu.Unlock()
 		return
 	}
@@ -126,7 +145,12 @@ func (p *devicesPage) refresh(u *UI, snap Snapshot, force bool) {
 		} else {
 			p.data, p.loaded, p.loadErr = d, true, ""
 		}
+		again := p.again
+		p.again = false
 		p.mu.Unlock()
+		if again {
+			p.refresh(u, snap, true)
+		}
 		u.Invalidate()
 	}()
 }
@@ -152,6 +176,9 @@ func fetchDevData(c *Client, myID string) (devData, error) {
 	sort.SliceStable(d.folders, func(i, j int) bool {
 		return strings.ToLower(d.folders[i].Name()) < strings.ToLower(d.folders[j].Name())
 	})
+	if d.defaults, err = c.DefaultDevice(ctx); err != nil {
+		return d, err
+	}
 	d.ignored, _ = c.IgnoredDevices(ctx)
 	d.stats, _ = c.DeviceStats(ctx)
 	if disc, err := c.Discovery(ctx); err == nil {
@@ -296,7 +323,7 @@ func (p *devicesPage) layout(gtx C, u *UI, snap Snapshot) D {
 
 	// --- clicks ---
 	if p.add.Clicked(gtx) && loadedOK(data) {
-		p.form.openAdd(data, snap, PendingDevice{})
+		p.form.openAdd(p, data, snap, PendingDevice{})
 	}
 	if p.copyID.Clicked(gtx) || p.big.copy.Clicked(gtx) {
 		copyText(gtx, snap.MyID)
@@ -318,7 +345,7 @@ func (p *devicesPage) layout(gtx C, u *UI, snap Snapshot) D {
 		w := p.reqW(r.DeviceID)
 		r := r
 		if w.accept.Clicked(gtx) && loadedOK(data) {
-			p.form.openAdd(data, snap, r)
+			p.form.openAdd(p, data, snap, r)
 		}
 		if w.ignore.Clicked(gtx) {
 			p.run(u, snap, r.DeviceID, pendingName(r)+" is ignored: it can't ask again. Un-ignore it at the bottom of this page.",
@@ -335,11 +362,11 @@ func (p *devicesPage) layout(gtx C, u *UI, snap Snapshot) D {
 		w := p.rowW(d.ID)
 		d := d
 		if w.edit.Clicked(gtx) {
-			cfg, ok := data.configs[d.ID]
-			if !ok {
-				cfg = DeviceSettings{DeviceID: d.ID, Name: d.Name, Paused: d.Paused}
+			// Only from the device's real configuration: a form filled from
+			// guesses would write them back on Save.
+			if cfg, ok := data.configs[d.ID]; ok {
+				p.form.openEdit(p, data, snap, cfg)
 			}
-			p.form.openEdit(data, snap, cfg)
 		}
 		if w.pause.Clicked(gtx) {
 			msg := d.Name + " is paused: nothing syncs with it until you resume it."
@@ -378,20 +405,27 @@ func (p *devicesPage) layout(gtx C, u *UI, snap Snapshot) D {
 		}
 	}
 	sub := "No other devices yet: connect one below."
-	if n := len(snap.Devices); n > 0 {
+	switch n := len(snap.Devices); {
+	case !snap.Running:
+		sub = "Syncthing is not running: devices can't be shown or changed until it is."
+	case n > 0:
 		sub = fmt.Sprintf("%d %s · %d connected", n, plural(n, "device", "devices"), connected)
+	case !loadedOK(data):
+		sub = "Reading the devices from Syncthing…"
 	}
 	p.list.Axis = layout.Vertical
 	sections := []layout.Widget{
 		func(gtx C) D {
 			return header(th, gtx, "Devices", sub,
-				layout.Rigid(func(gtx C) D { return button(th, gtx, &p.add, btnPrimary, "Add device", loadedOK(data) && (snap.Running || u.a.demo)) }))
+				layout.Rigid(func(gtx C) D {
+					return button(th, gtx, &p.add, btnPrimary, "Add device", loadedOK(data) && (snap.Running || u.a.demo))
+				}))
 		},
-		func(gtx C) D { return p.statusLine(gtx, th, loadErr) },
+		func(gtx C) D { return p.statusLine(gtx, th, loadErr, snap.Running) },
 	}
 	for _, r := range snap.PendingDevices {
 		r := r
-		sections = append(sections, func(gtx C) D { return p.requestCard(gtx, th, r, loadedOK(data)) })
+		sections = append(sections, func(gtx C) D { return p.requestCard(gtx, th, r, loadedOK(data) && snap.Running) })
 	}
 	// With no other device yet, connecting one is the point of the page:
 	// this PC's ID and the steps come first. Otherwise the devices do.
@@ -399,7 +433,8 @@ func (p *devicesPage) layout(gtx C, u *UI, snap Snapshot) D {
 		func(gtx C) D { return p.thisPC(gtx, th, snap, data) },
 		func(gtx C) D { return p.howTo(gtx, th, snap, data) },
 	}
-	if len(snap.Devices) == 0 {
+	firstTime := len(snap.Devices) == 0 && snap.Running && loadedOK(data)
+	if firstTime {
 		sections = append(sections, pairing...)
 	}
 	if len(snap.Devices) > 0 {
@@ -413,7 +448,7 @@ func (p *devicesPage) layout(gtx C, u *UI, snap Snapshot) D {
 			return layout.Inset{Bottom: 10}.Layout(gtx, func(gtx C) D { return p.deviceCard(gtx, th, snap, data, d) })
 		})
 	}
-	if len(snap.Devices) > 0 {
+	if !firstTime {
 		sections = append(sections, func(gtx C) D {
 			return sectionTitle(th, gtx, "This PC", "Its ID, for connecting another device")
 		})
@@ -449,23 +484,36 @@ func plural(n int, one, many string) string {
 	return many
 }
 
-func (p *devicesPage) statusLine(gtx C, th *material.Theme, loadErr string) D {
+// statusLine shows the outcome of the last action for a while, and a
+// problem reading from Syncthing for as long as it lasts.
+func (p *devicesPage) statusLine(gtx C, th *material.Theme, loadErr string, running bool) D {
 	p.mu.Lock()
-	msg, isErr := p.status, p.statusErr
+	msg, isErr, at := p.status, p.statusErr, p.statusAt
 	p.mu.Unlock()
-	if loadErr != "" && msg == "" {
-		msg, isErr = "Could not read the devices from Syncthing: "+loadErr, true
+	if left := statusFor - time.Since(at); msg != "" && left > 0 {
+		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(left)})
+	} else {
+		msg = ""
 	}
-	if msg == "" {
-		return D{}
+	var lines []layout.FlexChild
+	add := func(txt string, col color.NRGBA) {
+		lines = append(lines, layout.Rigid(func(gtx C) D {
+			return layout.Inset{Bottom: 12}.Layout(gtx, func(gtx C) D {
+				return boxFull(gtx, tint(col, cCard, 0.12), 10, 12, lbl(th, 13, txt, col).Layout)
+			})
+		}))
 	}
-	col := cAccent
-	if isErr {
-		col = cRed
+	if msg != "" {
+		col := cAccent
+		if isErr {
+			col = cRed
+		}
+		add(msg, col)
 	}
-	return layout.Inset{Bottom: 12}.Layout(gtx, func(gtx C) D {
-		return boxFull(gtx, tint(col, cCard, 0.12), 10, 12, lbl(th, 13, msg, col).Layout)
-	})
+	if loadErr != "" && running {
+		add("Could not read the devices from Syncthing: "+loadErr, cRed)
+	}
+	return layout.Flex{Axis: layout.Vertical}.Layout(gtx, lines...)
 }
 
 // --- requests ---
@@ -492,9 +540,9 @@ func (p *devicesPage) requestCard(gtx C, th *material.Theme, r PendingDevice, re
 				layout.Rigid(layout.Spacer{Width: 12}.Layout),
 				layout.Rigid(func(gtx C) D { return button(th, gtx, &w.accept, btnPrimary, "Accept…", !busy && ready) }),
 				layout.Rigid(layout.Spacer{Width: 6}.Layout),
-				layout.Rigid(func(gtx C) D { return button(th, gtx, &w.ignore, btnGhost, "Ignore", !busy) }),
+				layout.Rigid(func(gtx C) D { return button(th, gtx, &w.ignore, btnGhost, "Ignore", !busy && ready) }),
 				layout.Rigid(layout.Spacer{Width: 6}.Layout),
-				layout.Rigid(func(gtx C) D { return button(th, gtx, &w.dismiss, btnSubtle, "Dismiss", !busy) }),
+				layout.Rigid(func(gtx C) D { return button(th, gtx, &w.dismiss, btnSubtle, "Dismiss", !busy && ready) }),
 			)
 		})
 	})
@@ -667,7 +715,7 @@ func (p *devicesPage) deviceCard(gtx C, th *material.Theme, snap Snapshot, data 
 							layout.Rigid(func(gtx C) D { return pill(th, gtx, stCol, stTxt) }),
 						)
 					}),
-					layout.Rigid(func(gtx C) D { return button(th, gtx, &w.edit, btnGhost, "Edit", !busy && loadedOK(data)) }),
+					layout.Rigid(func(gtx C) D { return button(th, gtx, &w.edit, btnGhost, "Edit", !busy && hasCfg && snap.Running) }),
 					layout.Rigid(layout.Spacer{Width: 6}.Layout),
 					layout.Rigid(func(gtx C) D { return button(th, gtx, &w.pause, btnGhost, pauseTxt, !busy && snap.Running) }),
 					layout.Rigid(layout.Spacer{Width: 6}.Layout),
@@ -707,7 +755,7 @@ func (p *devicesPage) deviceCard(gtx C, th *material.Theme, snap Snapshot, data 
 					if seen.IsZero() || seen.Year() < 2000 {
 						txt = "Never connected yet"
 						if len(snap.PendingDevices) == 0 && !d.Paused {
-							txt += ": it connects once it has added this PC too (step 2 above)."
+							txt += ": it connects once that device has added or accepted this PC too."
 						}
 					} else {
 						txt = "Last seen " + ago(seen)

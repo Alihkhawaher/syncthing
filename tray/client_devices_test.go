@@ -67,6 +67,8 @@ func (f *fakeST) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		f.config = c
+	case r.Method == "GET" && r.URL.Path == "/rest/config/defaults/device":
+		send(map[string]any{"addresses": []string{"dynamic"}, "compression": "metadata", "maxSendKbps": 0})
 	case r.Method == "GET" && r.URL.Path == "/rest/config/devices":
 		send(devices())
 	case r.Method == "POST" && r.URL.Path == "/rest/config/devices":
@@ -148,38 +150,48 @@ func TestDeviceConfigRoundTrip(t *testing.T) {
 		t.Fatalf("DeviceConfigs = %+v, %v", ds, err)
 	}
 
-	// Add: only the form's fields plus the ID, in canonical form; defaults
-	// come from Syncthing.
-	d := DeviceSettings{DeviceID: strings.ToLower(strings.ReplaceAll(idB, "-", "")), Name: "Laptop", MaxSendKbps: 100,
-		Introducer: true, Untrusted: true}
-	if err := c.AddDevice(ctx, d); err != nil {
+	// Add: the ID in canonical form, the name, and only what differs from
+	// Syncthing's defaults for a new device (which fill in the rest).
+	defs, err := c.DefaultDevice(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := DeviceSettings{DeviceID: strings.ToLower(strings.ReplaceAll(idB, "-", "")), Name: "Laptop", Addresses: []string{"dynamic"},
+		Compression: "metadata", MaxSendKbps: 100, Introducer: true, Untrusted: true}
+	if err := c.AddDevice(ctx, d, defs); err != nil {
 		t.Fatal(err)
 	}
 	add := bodyKeys(t, f.last("POST /rest/config/devices"))
-	want := []string{"addresses", "autoAcceptFolders", "compression", "deviceID", "introducer", "maxRecvKbps", "maxSendKbps", "name", "paused", "untrusted"}
+	want := []string{"deviceID", "maxSendKbps", "name", "untrusted"}
 	if !reflect.DeepEqual(keys(add), want) {
-		t.Errorf("add body keys %v, want %v", keys(add), want)
+		t.Errorf("add body keys %v, want %v (no introducer for an untrusted device)", keys(add), want)
 	}
-	if add["deviceID"] != idB || add["introducer"] != false || add["untrusted"] != true {
-		t.Errorf("add body %v: want canonical ID, no introducer for an untrusted device", add)
+	if add["deviceID"] != idB || add["untrusted"] != true {
+		t.Errorf("add body %v: want the canonical ID", add)
 	}
 	// Adding it again is refused (POST would replace its whole config).
-	if err := c.AddDevice(ctx, d); err == nil || !strings.Contains(err.Error(), "already added") {
+	if err := c.AddDevice(ctx, d, defs); err == nil || !strings.Contains(err.Error(), "already added") {
 		t.Errorf("second add: %v", err)
 	}
-	if err := c.AddDevice(ctx, DeviceSettings{DeviceID: "nonsense"}); err == nil {
+	if err := c.AddDevice(ctx, DeviceSettings{DeviceID: "nonsense"}, defs); err == nil {
 		t.Error("invalid ID accepted")
 	}
 
-	// Edit: a PATCH of the form's fields only, so allowedNetworks etc. stay.
-	if err := c.UpdateDevice(ctx, DeviceSettings{DeviceID: idA, Name: "Renamed", Addresses: []string{"tcp://192.0.2.1:22000"}}); err != nil {
+	// Edit: a PATCH of only what the user changed, so allowedNetworks and
+	// whatever changed elsewhere since the form opened stay.
+	orig := ds[0]
+	ed := orig
+	ed.Name, ed.Addresses = "Renamed", []string{"tcp://192.0.2.1:22000"}
+	if err := c.UpdateDevice(ctx, ed, orig); err != nil {
 		t.Fatal(err)
 	}
 	patch := bodyKeys(t, f.last("PATCH /rest/config/devices/"))
-	for _, k := range []string{"allowedNetworks", "numConnections", "ignoredFolders", "deviceID", "paused"} {
-		if _, ok := patch[k]; ok {
-			t.Errorf("PATCH sends %q; it must leave it alone", k)
-		}
+	if !reflect.DeepEqual(keys(patch), []string{"addresses", "name"}) {
+		t.Errorf("PATCH sends %v, want only the changed addresses and name", keys(patch))
+	}
+	n := len(f.requests)
+	if err := c.UpdateDevice(ctx, orig, orig); err != nil || len(f.requests) != n {
+		t.Errorf("unchanged edit: %v, %d requests", err, len(f.requests)-n)
 	}
 	ds, _ = c.DeviceConfigs(ctx)
 	var me map[string]any
@@ -292,8 +304,18 @@ func TestPendingNotifiedOnce(t *testing.T) {
 	if fresh := s.SetPendingDevices([]PendingDevice{p, q}); len(fresh) != 1 || fresh[0].DeviceID != idA {
 		t.Errorf("fresh = %+v", fresh)
 	}
+	// Held back (not marked): still news on the next change.
+	if fresh := s.SetPendingDevices([]PendingDevice{p, q}); len(fresh) != 1 {
+		t.Errorf("a held-back request is dropped: %+v", fresh)
+	}
+	s.MarkPendingAnnounced([]PendingDevice{q})
 	if fresh := s.SetPendingDevices([]PendingDevice{q}); len(fresh) != 0 {
 		t.Error("announced twice")
+	}
+	// Dismissed (gone from the list), then asking again: news again.
+	s.SetPendingDevices(nil)
+	if fresh := s.SetPendingDevices([]PendingDevice{q}); len(fresh) != 1 {
+		t.Errorf("a request that came back is not news: %+v", fresh)
 	}
 	if snap := s.Snapshot(); len(snap.PendingDevices) != 1 {
 		t.Errorf("snapshot pending = %+v", snap.PendingDevices)

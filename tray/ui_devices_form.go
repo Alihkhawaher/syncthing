@@ -39,34 +39,50 @@ type deviceForm struct {
 	list        widget.List
 	dlg         dialog
 
+	// base is what the fields started from: the device as it was (edit) or
+	// Syncthing's defaults for a new device. Only fields that differ from
+	// it are written, so a stale form never overwrites other changes.
+	base DeviceSettings
+
 	busy     bool   // guarded by devicesPage.mu
 	err      string // guarded by devicesPage.mu
 	closeReq bool   // guarded by devicesPage.mu: saved, close on the next frame
+	gen      int    // guarded by devicesPage.mu: which opening of the form a save belongs to
 }
 
-func (f *deviceForm) reset(data devData) {
-	f.open, f.edit, f.editID, f.accept, f.advanced = true, false, "", false, false
+func (f *deviceForm) reset(p *devicesPage, data devData, base DeviceSettings) {
+	f.open, f.edit, f.editID, f.accept = true, false, "", false
 	for _, e := range []*widget.Editor{&f.id, &f.name, &f.addrs, &f.send, &f.recv} {
 		e.SingleLine = true
 		e.SetText("")
 	}
-	f.addrs.SetText("dynamic")
-	f.send.SetText("0")
-	f.recv.SetText("0")
-	f.introducer.Value, f.autoAccept.Value, f.untrusted.Value = false, false, false
-	f.comp.Value = "metadata"
+	f.base = base
+	f.addrs.SetText(addressesText(base.Addresses))
+	f.send.SetText(strconv.Itoa(base.MaxSendKbps))
+	f.recv.SetText(strconv.Itoa(base.MaxRecvKbps))
+	f.introducer.Value, f.autoAccept.Value, f.untrusted.Value = base.Introducer, base.AutoAcceptFolders, base.Untrusted
+	f.comp.Value = base.Compression
+	if f.comp.Value == "" {
+		f.comp.Value = "metadata"
+	}
+	f.advanced = len(base.Addresses) > 1 || (len(base.Addresses) == 1 && base.Addresses[0] != "dynamic") ||
+		base.Introducer || base.AutoAcceptFolders || base.Untrusted || base.MaxSendKbps > 0 || base.MaxRecvKbps > 0 ||
+		(base.Compression != "" && base.Compression != "metadata")
 	f.folders = data.folders
 	f.share, f.shareWas = map[string]*widget.Bool{}, map[string]bool{}
 	for _, fo := range data.folders {
 		f.share[fo.ID] = &widget.Bool{}
 	}
+	p.mu.Lock()
 	f.err, f.busy, f.closeReq = "", false, false
+	f.gen++ // a save still running from an earlier opening no longer touches this one
+	p.mu.Unlock()
 }
 
 // openAdd opens the form for a new device; from a request (req.DeviceID set)
 // it is filled in with that device's ID and name.
-func (f *deviceForm) openAdd(data devData, snap Snapshot, req PendingDevice) {
-	f.reset(data)
+func (f *deviceForm) openAdd(p *devicesPage, data devData, snap Snapshot, req PendingDevice) {
+	f.reset(p, data, data.defaults)
 	if req.DeviceID != "" {
 		f.accept = true
 		f.id.SetText(req.DeviceID)
@@ -74,25 +90,31 @@ func (f *deviceForm) openAdd(data devData, snap Snapshot, req PendingDevice) {
 	}
 }
 
-func (f *deviceForm) openEdit(data devData, snap Snapshot, d DeviceSettings) {
-	f.reset(data)
+func (f *deviceForm) openEdit(p *devicesPage, data devData, snap Snapshot, d DeviceSettings) {
+	f.reset(p, data, d)
 	f.edit, f.editID = true, d.DeviceID
 	f.id.SetText(d.DeviceID)
 	f.name.SetText(d.Name)
-	f.addrs.SetText(addressesText(d.Addresses))
-	f.send.SetText(strconv.Itoa(d.MaxSendKbps))
-	f.recv.SetText(strconv.Itoa(d.MaxRecvKbps))
-	f.introducer.Value, f.autoAccept.Value, f.untrusted.Value = d.Introducer, d.AutoAcceptFolders, d.Untrusted
-	if d.Compression != "" {
-		f.comp.Value = d.Compression
-	}
 	for _, fo := range data.folders {
 		on := fo.SharedWith(d.DeviceID)
 		f.share[fo.ID].Value, f.shareWas[fo.ID] = on, on
 	}
-	f.advanced = len(d.Addresses) > 1 || (len(d.Addresses) == 1 && d.Addresses[0] != "dynamic") ||
-		d.Introducer || d.AutoAcceptFolders || d.Untrusted || d.MaxSendKbps > 0 || d.MaxRecvKbps > 0 ||
-		(d.Compression != "" && d.Compression != "metadata")
+}
+
+// untrustedDrops lists the folders Syncthing will stop sharing with the
+// device when it is saved as untrusted: it shares folders with an untrusted
+// device only with a password (lib/config ensureNoUntrustedTrustingSharing).
+func (f *deviceForm) untrustedDrops() []string {
+	if !f.untrusted.Value || f.base.Untrusted {
+		return nil
+	}
+	var names []string
+	for _, fo := range f.folders {
+		if f.shareWas[fo.ID] {
+			names = append(names, fo.Name())
+		}
+	}
+	return names
 }
 
 // idState explains the typed ID: ok to add, and a line of text with its colour.
@@ -220,6 +242,9 @@ func (f *deviceForm) handle(gtx C, u *UI, p *devicesPage, snap Snapshot, data de
 	switch {
 	case f.edit:
 		msg = name + " is saved."
+		if drops := f.untrustedDrops(); len(drops) > 0 {
+			msg += " As an untrusted device it no longer gets " + strings.Join(drops, ", ") + " (no files were deleted)."
+		}
 	case f.accept:
 		msg = name + " is accepted. It connects within a minute."
 	default:
@@ -243,8 +268,10 @@ func (f *deviceForm) handle(gtx C, u *UI, p *devicesPage, snap Snapshot, data de
 		return
 	}
 	f.busy, f.err = true, ""
+	gen := f.gen
 	p.mu.Unlock()
-	edit := f.edit
+	edit, base := f.edit, f.base
+	saved := false // the device itself is saved; only a share may have failed
 	go func() {
 		err := func() error {
 			c := u.a.getClient()
@@ -254,31 +281,40 @@ func (f *deviceForm) handle(gtx C, u *UI, p *devicesPage, snap Snapshot, data de
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
 			if edit {
-				if err := c.UpdateDevice(ctx, d); err != nil {
+				if err := c.UpdateDevice(ctx, d, base); err != nil {
 					return err
 				}
-			} else if err := c.AddDevice(ctx, d); err != nil {
+			} else if err := c.AddDevice(ctx, d, base); err != nil {
 				return err
 			}
+			saved = true
 			for _, fo := range shareOn {
 				if err := c.ShareFolderWith(ctx, fo.ID, d.DeviceID, true); err != nil {
-					return fmt.Errorf("the device is saved, but sharing %s failed: %w", fo.Name(), err)
+					return fmt.Errorf("%s is saved, but sharing %s failed (try again with Edit): %w", name, fo.Name(), err)
 				}
 			}
 			for _, fo := range shareOff {
 				if err := c.ShareFolderWith(ctx, fo.ID, d.DeviceID, false); err != nil {
-					return fmt.Errorf("the device is saved, but stopping sharing %s failed: %w", fo.Name(), err)
+					return fmt.Errorf("%s is saved, but stopping sharing %s failed (try again with Edit): %w", name, fo.Name(), err)
 				}
 			}
 			return nil
 		}()
 		p.mu.Lock()
-		f.busy = false
-		if err != nil {
-			f.err = err.Error()
-		} else {
-			f.closeReq = true
-			p.status, p.statusErr = msg, false
+		current := f.gen == gen // the form still shows this save
+		switch {
+		case current && err != nil && !saved:
+			f.busy, f.err = false, err.Error() // nothing changed: fix it in the form
+		case err != nil:
+			if current {
+				f.busy, f.closeReq = false, true
+			}
+			p.setStatusLocked("Could not finish: "+err.Error(), true)
+		default:
+			if current {
+				f.busy, f.closeReq = false, true
+			}
+			p.setStatusLocked(msg, false)
 		}
 		p.mu.Unlock()
 		u.a.RequestPendingDevices()
@@ -326,8 +362,8 @@ func (f *deviceForm) layout(gtx C, u *UI, p *devicesPage, snap Snapshot, data de
 	gap(6)
 	items = append(items, func(gtx C) D {
 		return boxFull(gtx, cBg, 8, 10, func(gtx C) D {
-			if f.edit {
-				return mono(lbl(th, 14, f.editID, cMuted)).Layout(gtx)
+			if f.edit || f.accept {
+				return mono(lbl(th, 14, chk.ID, cMuted)).Layout(gtx)
 			}
 			e := material.Editor(th, &f.id, "e.g. ABCDEFG-HIJKLMN-… (paste the other device's ID)")
 			e.Color, e.HintColor, e.TextSize = cText, cFaint, unit.Sp(14)
@@ -335,7 +371,7 @@ func (f *deviceForm) layout(gtx C, u *UI, p *devicesPage, snap Snapshot, data de
 			return e.Layout(gtx)
 		})
 	})
-	if !f.edit {
+	if !f.edit && idMsg != "" {
 		gap(4)
 		items = append(items, lbl(th, 12, idMsg, idCol).Layout)
 		if ok && chk.ID != "" && normalizeIDText(f.id.Text()) != normalizeIDText(chk.ID) {
@@ -403,7 +439,11 @@ func (f *deviceForm) layout(gtx C, u *UI, p *devicesPage, snap Snapshot, data de
 	case len(f.folders) == 0:
 		items = append(items, lbl(th, 12, "This PC has no folders yet. Add one on the Folders page, then share it here with Edit.", cFaint).Layout)
 	case f.untrusted.Value:
-		items = append(items, lbl(th, 12, "An untrusted device only gets folders with a password, set per folder in Syncthing's web page. Folders are not changed from here.", cAmber).Layout)
+		txt := "An untrusted device only gets folders with a password, set per folder in Syncthing's web page; this form doesn't share folders with it."
+		if drops := f.untrustedDrops(); len(drops) > 0 {
+			txt = "Saving it as untrusted stops sharing " + strings.Join(drops, ", ") + " with it: Syncthing shares folders with an untrusted device only with a password (set per folder in Syncthing's web page). No files are deleted."
+		}
+		items = append(items, lbl(th, 12, txt, cAmber).Layout)
 	default:
 		items = append(items, lbl(th, 12, "The other device is asked to accept each folder and where to keep it. Unticking one stops sharing it; no files are deleted.", cFaint).Layout)
 		for _, fo := range f.folders {

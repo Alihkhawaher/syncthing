@@ -9,14 +9,17 @@ package main
 //	set PAIRTEST_DIR=D:\path\to\empty\dir                (default ..\.pairtest)
 //	go test -tags pairtest -run LivePairing -v .
 //
-// Each instance gets its own --home, loopback-only GUI and sync ports
-// (8391/8392, 22101/22102) and no global or local discovery, relays or NAT,
-// so nothing is announced or opened to the network, and nothing touches the
-// Syncthing this PC normally runs.
+// Each instance gets its own --home, free loopback-only GUI and sync ports
+// (picked at start: other sessions' test instances may hold fixed ones) and
+// no global or local discovery, relays or NAT, so nothing is announced or
+// opened to the network, and nothing touches the Syncthing this PC normally
+// runs. Before anything is changed, each instance's API must answer with the
+// device ID of its own --home, so the test never talks to another Syncthing.
 
 import (
 	"context"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -41,7 +44,22 @@ func stEnv() []string {
 			env = append(env, e)
 		}
 	}
-	return append(env, "STNOUPGRADE=1", "STNORESTART=1")
+	env = append(env, "STNOUPGRADE=1", "STNORESTART=1")
+	if tr := os.Getenv("PAIRTEST_TRACE"); tr != "" {
+		env = append(env, "STTRACE="+tr) // e.g. connections, for a failing run
+	}
+	return env
+}
+
+// freePort asks Windows for a loopback port nobody is listening on.
+func freePort(t *testing.T) int {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	return l.Addr().(*net.TCPAddr).Port
 }
 
 func setXML(cfg, tag, val string) string {
@@ -49,8 +67,9 @@ func setXML(cfg, tag, val string) string {
 	return re.ReplaceAllString(cfg, "<"+tag+">"+val+"</"+tag+">")
 }
 
-func startLive(t *testing.T, exe, dir, name string, gui, sync int) *liveST {
+func startLive(t *testing.T, exe, dir, name string) *liveST {
 	t.Helper()
+	gui, sync := freePort(t), freePort(t)
 	s := &liveST{name: name, home: filepath.Join(dir, name, "home"), data: filepath.Join(dir, name, "data"), gui: gui, sync: sync}
 	if err := os.MkdirAll(s.data, 0o755); err != nil {
 		t.Fatal(err)
@@ -97,6 +116,11 @@ func startLive(t *testing.T, exe, dir, name string, gui, sync int) *liveST {
 			_ = s.cmd.Process.Kill()
 		}
 	})
+	out, err := exec.Command(exe, "device-id", "--home", s.home).Output()
+	if err != nil {
+		t.Fatalf("device-id %s: %v", name, err)
+	}
+	ownID := strings.TrimSpace(string(out))
 	if s.c, err = newClient(s.home); err != nil {
 		t.Fatal(err)
 	}
@@ -108,6 +132,9 @@ func startLive(t *testing.T, exe, dir, name string, gui, sync int) *liveST {
 		s.id = st.MyID
 		return err == nil && st.MyID != ""
 	})
+	if s.id != ownID {
+		t.Fatalf("%s: the API at %s is device %s, not this instance (%s)", name, s.c.base, s.id, ownID)
+	}
 	return s
 }
 
@@ -122,6 +149,19 @@ func waitFor(t *testing.T, what string, d time.Duration, f func() bool) {
 		time.Sleep(500 * time.Millisecond)
 	}
 	t.Fatalf("timed out: %s", what)
+}
+
+// steady is true once f has held for 3 checks in a row.
+func steady(f func() bool) func() bool {
+	n := 0
+	return func() bool {
+		if f() {
+			n++
+		} else {
+			n = 0
+		}
+		return n >= 3
+	}
 }
 
 func connected(c *Client, id string) bool {
@@ -150,8 +190,8 @@ func TestLivePairing(t *testing.T) {
 	}
 	dir, _ = filepath.Abs(filepath.Join(dir, time.Now().Format("20060102-150405"))) // fresh instances every run
 	ctx := context.Background()
-	a := startLive(t, exe, dir, "pc-a", 8391, 22101)
-	b := startLive(t, exe, dir, "pc-b", 8392, 22102)
+	a := startLive(t, exe, dir, "pc-a")
+	b := startLive(t, exe, dir, "pc-b")
 	t.Logf("A = %s, B = %s", a.id, b.id)
 
 	// The test folder on A (the Folders page's job; set up here directly).
@@ -168,8 +208,13 @@ func TestLivePairing(t *testing.T) {
 	if !chk.OK || chk.ID != b.id {
 		t.Fatalf("checkDeviceID(%q) = %+v", typed, chk)
 	}
-	if err := a.c.AddDevice(ctx, DeviceSettings{DeviceID: chk.ID, Name: "PC B",
-		Addresses: []string{fmt.Sprintf("tcp://127.0.0.1:%d", b.sync)}}); err != nil {
+	defsA, err := a.c.DefaultDevice(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	formA := defsA // the form starts from Syncthing's defaults
+	formA.DeviceID, formA.Name, formA.Addresses = chk.ID, "PC B", []string{fmt.Sprintf("tcp://127.0.0.1:%d", b.sync)}
+	if err := a.c.AddDevice(ctx, formA, defsA); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.c.ShareFolderWith(ctx, "pairtest", chk.ID, true); err != nil {
@@ -204,7 +249,13 @@ func TestLivePairing(t *testing.T) {
 	if fx := st.Apply(Event{Type: "PendingDevicesChanged"}); !fx.PendingDevices {
 		t.Error("State.Apply ignores PendingDevicesChanged")
 	}
-	if err := b.c.AddDevice(ctx, DeviceSettings{DeviceID: req.DeviceID, Name: req.Name}); err != nil {
+	defsB, err := b.c.DefaultDevice(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	formB := defsB
+	formB.DeviceID, formB.Name = req.DeviceID, req.Name
+	if err := b.c.AddDevice(ctx, formB, defsB); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, "A and B connected", 90*time.Second, func() bool { return connected(a.c, b.id) && connected(b.c, a.id) })
@@ -231,11 +282,17 @@ func TestLivePairing(t *testing.T) {
 	})
 
 	// Edit: the PATCH keeps the connection and renames.
-	if err := a.c.UpdateDevice(ctx, DeviceSettings{DeviceID: b.id, Name: "PC B renamed",
-		Addresses: []string{fmt.Sprintf("tcp://127.0.0.1:%d", b.sync)}, MaxRecvKbps: 5000}); err != nil {
-		t.Fatal(err)
-	}
 	ds, _ := a.c.DeviceConfigs(ctx)
+	for _, d := range ds {
+		if d.DeviceID == b.id {
+			ed := d
+			ed.Name, ed.MaxRecvKbps = "PC B renamed", 5000
+			if err := a.c.UpdateDevice(ctx, ed, d); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	ds, _ = a.c.DeviceConfigs(ctx)
 	for _, d := range ds {
 		if d.DeviceID == b.id && (d.Name != "PC B renamed" || d.MaxRecvKbps != 5000) {
 			t.Errorf("after edit: %+v", d)
@@ -246,23 +303,31 @@ func TestLivePairing(t *testing.T) {
 	if err := a.c.SetDevicePaused(ctx, b.id, true); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "paused: disconnected", 30*time.Second, func() bool { return !connected(a.c, b.id) })
+	// A connection that is being replaced blinks: wait for a steady state.
+	waitFor(t, "paused: disconnected", 30*time.Second, steady(func() bool { return !connected(a.c, b.id) }))
 	if err := a.c.SetDevicePaused(ctx, b.id, false); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "resumed: connected again", 90*time.Second, func() bool { return connected(a.c, b.id) })
+	waitFor(t, "resumed: connected again", 90*time.Second, steady(func() bool { return connected(a.c, b.id) }))
 
 	// Remove B on A: no file is deleted on either side; B, which still has
 	// A, then asks A to connect (B needs A's address for that, as there is
 	// no discovery in this test).
-	if err := b.c.UpdateDevice(ctx, DeviceSettings{DeviceID: a.id, Name: req.Name,
-		Addresses: []string{fmt.Sprintf("tcp://127.0.0.1:%d", a.sync)}}); err != nil {
-		t.Fatal(err)
+	bds, _ := b.c.DeviceConfigs(ctx)
+	for _, d := range bds {
+		if d.DeviceID == a.id {
+			ed := d
+			ed.Addresses = []string{fmt.Sprintf("tcp://127.0.0.1:%d", a.sync)}
+			if err := b.c.UpdateDevice(ctx, ed, d); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 	if err := a.c.RemoveDevice(ctx, b.id); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "A asked by B again after the removal", 120*time.Second, func() bool {
+	// B redials within its reconnect interval (60 s).
+	waitFor(t, "A asked by B again after the removal", 180*time.Second, func() bool {
 		_, ok := pendingHas(a.c, b.id)
 		return ok
 	})

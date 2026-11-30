@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"net/url"
+	"reflect"
 	"sort"
 	"strings"
 	"time"
@@ -61,6 +63,20 @@ func (d DeviceSettings) editable() map[string]any {
 		"maxRecvKbps":       max(0, d.MaxRecvKbps),
 		"untrusted":         d.Untrusted,
 	}
+}
+
+// changes returns the form's fields of d that differ from base (the
+// device as it was when the form opened, or Syncthing's defaults for a new
+// device), so a save never writes back a value the user didn't change.
+func (d DeviceSettings) changes(base DeviceSettings) map[string]any {
+	now, was := d.editable(), base.editable()
+	out := map[string]any{}
+	for k, v := range now {
+		if !reflect.DeepEqual(v, was[k]) {
+			out[k] = v
+		}
+	}
+	return out
 }
 
 // DevFolder is a folder as the Devices page needs it: who it is shared with.
@@ -137,10 +153,18 @@ func (c *Client) DevFolders(ctx context.Context) (fs []DevFolder, err error) {
 	return
 }
 
+// DefaultDevice is the configuration Syncthing gives a new device
+// (Settings › Defaults in the web page); the add form starts from it.
+func (c *Client) DefaultDevice(ctx context.Context) (d DeviceSettings, err error) {
+	err = c.get(ctx, "/rest/config/defaults/device", &d)
+	return
+}
+
 // AddDevice adds a new device: Syncthing's defaults for a device, with the
-// form's fields on top. Refuses an ID that is already configured (POST
-// would replace that device's whole configuration).
-func (c *Client) AddDevice(ctx context.Context, d DeviceSettings) error {
+// name and whatever the form changed from defaults on top. Refuses an ID
+// that is already configured (POST would replace that device's whole
+// configuration).
+func (c *Client) AddDevice(ctx context.Context, d, defaults DeviceSettings) error {
 	chk := checkDeviceID(d.DeviceID)
 	if !chk.OK {
 		return errors.New("not a valid device ID")
@@ -154,15 +178,20 @@ func (c *Client) AddDevice(ctx context.Context, d DeviceSettings) error {
 			return fmt.Errorf("this device is already added (as %q)", e.Name)
 		}
 	}
-	body := d.editable()
+	body := d.changes(defaults)
 	body["deviceID"] = chk.ID
-	body["paused"] = false
+	body["name"] = d.Name
 	return c.do(ctx, c.http, http.MethodPost, "/rest/config/devices", body, nil)
 }
 
-// UpdateDevice changes the form's fields of an existing device.
-func (c *Client) UpdateDevice(ctx context.Context, d DeviceSettings) error {
-	return c.do(ctx, c.http, http.MethodPatch, "/rest/config/devices/"+url.PathEscape(d.DeviceID), d.editable(), nil)
+// UpdateDevice changes the fields of an existing device that the user
+// changed in the form (orig is the device as the form showed it).
+func (c *Client) UpdateDevice(ctx context.Context, d, orig DeviceSettings) error {
+	body := d.changes(orig)
+	if len(body) == 0 {
+		return nil
+	}
+	return c.do(ctx, c.http, http.MethodPatch, "/rest/config/devices/"+url.PathEscape(d.DeviceID), body, nil)
 }
 
 func (c *Client) SetDevicePaused(ctx context.Context, id string, paused bool) error {
@@ -284,7 +313,12 @@ func (c *Client) IgnoreDevice(ctx context.Context, d IgnoredDevice) error {
 	if err != nil {
 		return err
 	}
-	return c.DismissPendingDevice(ctx, d.DeviceID)
+	// The ignore is done; Syncthing drops the request anyway on its next
+	// attempt, so a failed dismiss is not an error.
+	if err := c.DismissPendingDevice(ctx, d.DeviceID); err != nil {
+		log.Println("dismiss after ignore:", err)
+	}
+	return nil
 }
 
 func (c *Client) UnignoreDevice(ctx context.Context, id string) error {

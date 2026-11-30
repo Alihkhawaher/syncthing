@@ -68,6 +68,7 @@ func demoDevData(snap Snapshot) devData {
 			{DeviceID: demoPhoneID, Addresses: []string{"tcp://192.0.2.41:22000"}},
 			{DeviceID: demoNearbyID, Addresses: []string{"tcp://192.0.2.57:22000", "quic://192.0.2.57:22000"}},
 		},
+		defaults: DeviceSettings{Addresses: []string{"dynamic"}, Compression: "metadata"},
 		stats: map[string]DeviceStats{
 			demoLaptopID: {LastSeen: now.Add(-2 * time.Hour)},
 		},
@@ -76,25 +77,27 @@ func demoDevData(snap Snapshot) devData {
 }
 
 // demoDialog opens a dialog for a screenshot: --demo-dialog=add-device,
-// accept, show-id or remove.
+// accept, edit, show-id or remove (or p.demoDlg, set by the screenshot test).
 func (p *devicesPage) demoDialog(u *UI, snap Snapshot, data devData) {
+	v := p.demoDlg
 	for _, arg := range os.Args[1:] {
-		v, ok := strings.CutPrefix(arg, "--demo-dialog=")
-		if !ok {
-			continue
+		if d, ok := strings.CutPrefix(arg, "--demo-dialog="); ok {
+			v = d
 		}
+	}
+	{
 		switch v {
 		case "add-device":
-			p.form.openAdd(data, snap, PendingDevice{})
+			p.form.openAdd(p, data, snap, PendingDevice{})
 			p.form.id.SetText(demoNearbyID)
 			p.form.name.SetText("Meeting room PC")
 			p.form.share["projects"].Value = true
 		case "accept":
 			if len(snap.PendingDevices) > 0 {
-				p.form.openAdd(data, snap, snap.PendingDevices[0])
+				p.form.openAdd(p, data, snap, snap.PendingDevices[0])
 			}
 		case "edit":
-			p.form.openEdit(data, snap, data.configs[demoNASID])
+			p.form.openEdit(p, data, snap, data.configs[demoNASID])
 		case "show-id":
 			p.big.open = true
 		case "remove":

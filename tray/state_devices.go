@@ -13,20 +13,34 @@ import (
 type devicesState struct {
 	pending   []PendingDevice
 	loaded    bool            // the first list was fetched
-	announced map[string]bool // requests already notified (or there at start)
+	announced map[string]bool // requests in the list already notified (or there at start)
 }
 
+// SetPendingDevices stores the list and returns the requests not notified
+// yet. A request counts as notified only once MarkPendingAnnounced says so
+// (a notification held back by the daily budget is tried again on the next
+// change), and one that leaves the list (accepted, dismissed, ignored) is
+// forgotten, so asking again later is news again.
 func (s *State) SetPendingDevices(list []PendingDevice) (fresh []PendingDevice) {
 	s.mu.Lock()
 	if s.dev.announced == nil {
 		s.dev.announced = map[string]bool{}
 	}
+	in := map[string]bool{}
 	for _, p := range list {
-		if !s.dev.announced[p.DeviceID] {
-			s.dev.announced[p.DeviceID] = true
-			if s.dev.loaded {
-				fresh = append(fresh, p)
-			}
+		in[p.DeviceID] = true
+		if s.dev.announced[p.DeviceID] {
+			continue
+		}
+		if !s.dev.loaded {
+			s.dev.announced[p.DeviceID] = true // there at start: not news
+			continue
+		}
+		fresh = append(fresh, p)
+	}
+	for id := range s.dev.announced {
+		if !in[id] {
+			delete(s.dev.announced, id)
 		}
 	}
 	s.dev.pending = list
@@ -34,6 +48,17 @@ func (s *State) SetPendingDevices(list []PendingDevice) (fresh []PendingDevice) 
 	s.mu.Unlock()
 	s.notify()
 	return fresh
+}
+
+// MarkPendingAnnounced records requests as notified.
+func (s *State) MarkPendingAnnounced(list []PendingDevice) {
+	s.mu.Lock()
+	for _, p := range list {
+		if s.dev.announced != nil {
+			s.dev.announced[p.DeviceID] = true
+		}
+	}
+	s.mu.Unlock()
 }
 
 var (
@@ -55,6 +80,9 @@ func (a *trayApp) RequestPendingDevices() {
 }
 
 func (a *trayApp) pendingRefresher() {
+	// A waiting device asks again about once a minute; a notification the
+	// daily budget held back is retried at most hourly.
+	tried := map[string]time.Time{}
 	for {
 		select {
 		case <-a.ctx.Done():
@@ -73,9 +101,17 @@ func (a *trayApp) pendingRefresher() {
 			log.Println("pending devices:", err)
 			continue
 		}
-		fresh := a.st.SetPendingDevices(list)
+		var fresh []PendingDevice
+		for _, p := range a.st.SetPendingDevices(list) {
+			if time.Since(tried[p.DeviceID]) > time.Hour {
+				fresh = append(fresh, p)
+			}
+		}
 		if len(fresh) == 0 || !a.Settings().NotifyDevices {
 			continue
+		}
+		for _, p := range fresh {
+			tried[p.DeviceID] = time.Now()
 		}
 		// Once per request, within the shared notification budget.
 		p := fresh[0]
@@ -86,6 +122,7 @@ func (a *trayApp) pendingRefresher() {
 			msg = "Several devices ask to connect to this PC. Open Syncthing Tray › Devices to accept or ignore them."
 		}
 		if a.notify("device request", title, msg) {
+			a.st.MarkPendingAnnounced(fresh)
 			a.ui.SetBalloonPage(pageDevices)
 		}
 	}

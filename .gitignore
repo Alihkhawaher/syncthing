@@ -21,3 +21,6 @@ deb
 /proto/scripts/protoc-gen-gosyncthing
 /compat.json
 /.claude/
+
+# Throwaway Syncthing homes of the tray's live pairing test (tray/pairing_live_test.go)
+/.pairtest/
