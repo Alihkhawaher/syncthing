@@ -1,7 +1,10 @@
 # This fork
 
-Syncthing v2.1.7 with Windows changes and a native tray app, on branch `usn-journal`. Everything else is
-upstream.
+Syncthing v2.1.7 with Windows changes and a native tray app, on `main`. Everything else is upstream.
+
+`main` starts from the v2.1.7 release, not from upstream's development branch. To take a later Syncthing
+release: `git fetch upstream --tags`, then `git merge v2.1.x` (the release tag) into `main`, rebuild and
+re-run the tests.
 
 1. NTFS change journal: no full folder walk at start-up, no watcher overflows.
 2. Low I/O and memory priority, not just low CPU priority.
