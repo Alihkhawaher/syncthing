@@ -193,9 +193,25 @@ type Conflict struct {
 	OriginalModifiedBy string    `json:"originalModifiedBy"`
 }
 
+// ResolveItem carries what the user was shown, so Syncthing refuses to act
+// if either file changed since.
 type ResolveItem struct {
-	Conflict string `json:"conflict"`
-	Action   string `json:"action"`
+	Conflict         string     `json:"conflict"`
+	Action           string     `json:"action"`
+	OriginalSize     *int64     `json:"originalSize,omitempty"`
+	OriginalModified *time.Time `json:"originalModified,omitempty"`
+	ConflictSize     *int64     `json:"conflictSize,omitempty"`
+}
+
+func resolveItemFor(c Conflict, action string) ResolveItem {
+	it := ResolveItem{Conflict: c.Conflict, Action: action}
+	cs := c.Size
+	it.ConflictSize = &cs
+	if c.OriginalExists {
+		os, om := c.OriginalSize, c.OriginalModified
+		it.OriginalSize, it.OriginalModified = &os, &om
+	}
+	return it
 }
 
 type ResolveResult struct {

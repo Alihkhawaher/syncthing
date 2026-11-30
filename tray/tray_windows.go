@@ -59,6 +59,8 @@ const (
 	wmShowWindowCmd = wmApp + 4 // sent by a second sttray.exe
 	wmTrayQuit      = wmApp + 5
 	wmAppQuit       = wmApp + 6 // sent by "sttray.exe uninstall/install": quit the whole app
+	wmQueryEndSession = 0x0011
+	wmEndSession      = 0x0016
 	wmCommand       = 0x0111
 	wmContextMenu   = 0x007B
 	wmLButtonUp     = 0x0202
@@ -159,8 +161,9 @@ type Tray struct {
 	onCommand func(id int)
 	onOpen    func()
 	onShow    func(page int) // from a second sttray.exe
-	onQuit    func()         // from the installer
-	onBalloon func()
+	onQuit       func() // from the installer
+	onEndSession func() // Windows shutting down / signing out; must be quick
+	onBalloon    func()
 }
 
 // askRunningToQuit asks a running sttray.exe to quit (it stops the Syncthing
@@ -246,7 +249,9 @@ func trayWndProc(hwnd uintptr, msg uint32, wparam, lparam uintptr) uintptr {
 	switch msg {
 	case wmTrayCallback:
 		switch uint32(lparam & 0xFFFF) {
-		case ninSelect, ninKeySelect, wmLButtonUp:
+		case ninSelect, ninKeySelect:
+			// Not WM_LBUTTONUP as well: a click sends both, which opened the
+			// window twice at once.
 			if t.onOpen != nil {
 				go t.onOpen()
 			}
@@ -260,6 +265,16 @@ func trayWndProc(hwnd uintptr, msg uint32, wparam, lparam uintptr) uintptr {
 		return 0
 	case wmTrayUpdate:
 		t.apply(false)
+		return 0
+	case wmQueryEndSession:
+		return 1 // fine to end the session
+	case wmEndSession:
+		// Windows is shutting down or signing out (wparam != 0): stop
+		// Syncthing cleanly while there is still time. Synchronous on
+		// purpose: Windows waits for this message, briefly.
+		if wparam != 0 && t.onEndSession != nil {
+			t.onEndSession()
+		}
 		return 0
 	case wmTrayBalloon:
 		t.balloon()

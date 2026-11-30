@@ -256,22 +256,41 @@ type usnResolver struct {
 
 const usnOutside = "\x00"
 
-func newUSNResolver(j *usnJournal, f *BasicFilesystem, roots []string) *usnResolver {
-	// Paths from GetFinalPathNameByHandle have no \\?\ prefix; accept roots
-	// with and without it.
-	var rs []string
-	for _, r := range roots {
-		rs = append(rs, r, strings.TrimPrefix(r, `\\?\`))
+// newUSNResolver needs the folder's real location, as Windows reports paths
+// from the journal: GetFinalPathNameByHandle on the open folder handle. That
+// follows junctions, subst drives and mount points, which EvalSymlinks no
+// longer does (Go 1.23+); comparing against the configured path alone would
+// put every change "outside" such a folder and silently report nothing.
+func newUSNResolver(j *usnJournal, f *BasicFilesystem, roots []string) (*usnResolver, error) {
+	real, err := j.rootPath()
+	if err != nil {
+		return nil, fmt.Errorf("usn: real path of the folder: %w", err)
 	}
-	return &usnResolver{j: j, fs: f, roots: rs, parents: map[fileID128]string{}, files: map[fileID128]string{}}
+	rs := []string{strings.TrimRight(real, `\`)}
+	for _, r := range roots {
+		r = strings.TrimRight(strings.TrimPrefix(r, `\\?\`), `\`)
+		if !strings.EqualFold(r, rs[0]) {
+			rs = append(rs, r)
+		}
+	}
+	return &usnResolver{j: j, fs: f, roots: rs, parents: map[fileID128]string{}, files: map[fileID128]string{}}, nil
 }
 
+// rel maps an absolute path to the folder-relative one: "." for the folder
+// itself, ok=false for anything outside. The prefix must end at a path
+// separator, so D:\Sync2\x is not inside D:\Sync.
 func (r *usnResolver) rel(abs string) (string, bool) {
-	rel, err := r.fs.unrootedChecked(abs, r.roots)
-	if err != nil {
-		return "", false
+	la := UnicodeLowercaseNormalized(strings.TrimRight(abs, `\`))
+	for _, root := range r.roots {
+		lr := UnicodeLowercaseNormalized(root)
+		if la == lr {
+			return ".", true
+		}
+		if strings.HasPrefix(la, lr+`\`) {
+			return rel(abs, root), true
+		}
 	}
-	return rel, true
+	return "", false
 }
 
 func (r *usnResolver) parentRel(rec usnRecord) (string, bool) {
@@ -324,12 +343,12 @@ func (r *usnResolver) resolve(rec usnRecord, ignore Matcher) (string, EventType,
 			delete(r.files, rec.frn)
 			return r.checked(p, Remove, ignore)
 		}
-		return r.checked(parent, Remove, ignore)
+		return r.checkedParent(parent, ignore)
 	}
 	abs, err := r.j.path(rec.frn, rec.extended)
 	if err != nil {
 		// Changed and then removed before we got here.
-		return r.checked(parent, Remove, ignore)
+		return r.checkedParent(parent, ignore)
 	}
 	rel, ok := r.rel(abs)
 	if !ok {
@@ -347,6 +366,38 @@ func (*usnResolver) checked(rel string, typ EventType, ignore Matcher) (string, 
 		return "", 0, false
 	}
 	return rel, typ, true
+}
+
+// checkedParent is for a directory standing in for an item whose name is
+// unknown (a delete): the item may be un-ignored (a "!" pattern) inside an
+// ignored directory, so the directory is only dropped when nothing in it can
+// matter.
+func (*usnResolver) checkedParent(rel string, ignore Matcher) (string, EventType, bool) {
+	if ignore != nil && rel != "." && ignore.Match(rel).CanSkipDir() {
+		return "", 0, false
+	}
+	return rel, Remove, true
+}
+
+// rootPath is the folder's real path (no \\?\ prefix), from its open handle.
+func (j *usnJournal) rootPath() (string, error) {
+	size := uint32(windows.MAX_PATH)
+	for range 3 {
+		buf := make([]uint16, size)
+		n, err := windows.GetFinalPathNameByHandle(j.h, &buf[0], size, 0)
+		if err != nil {
+			return "", err
+		}
+		if n < size {
+			p := windows.UTF16ToString(buf[:n])
+			if strings.HasPrefix(p, `\\?\UNC\`) {
+				return `\` + p[7:], nil
+			}
+			return strings.TrimPrefix(p, `\\?\`), nil
+		}
+		size = n + 1
+	}
+	return "", errors.New("usn: path too long")
 }
 
 // --- journal position bookkeeping, shared by the watcher and the model ---
@@ -377,8 +428,36 @@ var (
 )
 
 type usnWatchState struct {
-	id      uint64
-	batches []usnProgress // ascending; the watcher's position after each poll
+	id           uint64
+	batches      []usnProgress // ascending; the watcher's position after each poll
+	lastDelivery time.Time     // when the watcher last handed changes on
+}
+
+// markUSNDelivery records that the watcher just finished handing changes to
+// the folder.
+func markUSNDelivery(uri string, at time.Time) {
+	usnProgressMut.Lock()
+	defer usnProgressMut.Unlock()
+	if s := usnProgressMap[usnKey(uri)]; s != nil {
+		s.lastDelivery = at
+	}
+}
+
+// USNQuietCursor returns the watcher's current position if it has handed on
+// no change for at least quiet: by then every change it read has passed the
+// folder's event aggregator (whose delays are well under quiet). The caller
+// must also know the folder is idle, i.e. those changes were scanned.
+func USNQuietCursor(uri string, quiet time.Duration) (string, bool) {
+	usnProgressMut.Lock()
+	defer usnProgressMut.Unlock()
+	s := usnProgressMap[usnKey(uri)]
+	if s == nil || len(s.batches) == 0 {
+		return "", false
+	}
+	if !s.lastDelivery.IsZero() && time.Since(s.lastDelivery) < quiet {
+		return "", false
+	}
+	return formatUSNCursor(s.id, s.batches[len(s.batches)-1].usn), true
 }
 
 func usnKey(uri string) string { return UnicodeLowercaseNormalized(strings.TrimPrefix(uri, `\\?\`)) }
@@ -404,25 +483,6 @@ func forgetUSNProgress(uri string) {
 	usnProgressMut.Lock()
 	delete(usnProgressMap, usnKey(uri))
 	usnProgressMut.Unlock()
-}
-
-// USNSafeCursor returns the journal position the folder's live watcher had
-// read up to at the latest poll no later than before. Every change before
-// that position has been handed to the scanner by then, so a caller that
-// knows all scans requested before `before` have completed can store it.
-func USNSafeCursor(uri string, before time.Time) (string, bool) {
-	usnProgressMut.Lock()
-	defer usnProgressMut.Unlock()
-	s := usnProgressMap[usnKey(uri)]
-	if s == nil {
-		return "", false
-	}
-	for i := len(s.batches) - 1; i >= 0; i-- {
-		if !s.batches[i].at.After(before) {
-			return formatUSNCursor(s.id, s.batches[i].usn), true
-		}
-	}
-	return "", false
 }
 
 // USNCursor returns the current end of the journal of the volume holding uri.
@@ -465,7 +525,10 @@ func USNChangedSince(uri, cursor string, ignore Matcher) (paths []string, ok boo
 	if qid != id || start < first || start > next {
 		return nil, false, nil
 	}
-	res := newUSNResolver(j, f, roots)
+	res, err := newUSNResolver(j, f, roots)
+	if err != nil {
+		return nil, false, nil // can't tell what is inside the folder: full scan
+	}
 	seen := map[string]struct{}{}
 	for cur := start; cur < next; {
 		recs, n, err := j.read(cur, id)

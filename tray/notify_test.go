@@ -1,6 +1,7 @@
 package main
 
 import (
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -20,5 +21,17 @@ func TestNotifyGateOncePerDay(t *testing.T) {
 	}
 	if !g.allow(day, t0.Add(day+time.Minute)) {
 		t.Fatal("held back the next day")
+	}
+}
+
+// The budget survives a restart of the tray.
+func TestNotifyGatePersists(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "notify-state.json")
+	now := time.Now()
+	if !newNotifyGateFile(p).allow(24*time.Hour, now) {
+		t.Fatal("first notification held back")
+	}
+	if newNotifyGateFile(p).allow(24*time.Hour, now.Add(time.Hour)) {
+		t.Fatal("a restarted tray notified again the same day")
 	}
 }

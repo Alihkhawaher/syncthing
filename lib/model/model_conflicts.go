@@ -56,6 +56,13 @@ func (m *model) ConflictFiles(folder string) ([]db.FileMetadata, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
+	// A folder whose local index went backwards (reset, or removed and
+	// added again) is rebuilt right away rather than served stale once.
+	if c.valid {
+		if cur, err := m.sdb.GetDeviceSequence(folder, protocol.LocalDeviceID); err == nil && cur < c.seq {
+			c.valid = false
+		}
+	}
 	if !c.valid {
 		// Take the position before the full read: anything that changes
 		// meanwhile is applied again below, which is harmless.
@@ -80,7 +87,7 @@ func (m *model) ConflictFiles(folder string) ([]db.FileMetadata, error) {
 		return nil, err
 	}
 	if cur < c.seq {
-		// The folder's index was reset: start over next time.
+		// Reset between the two reads above: start over next time.
 		c.valid = false
 		return m.conflictFilesUnlocked(c), nil
 	}

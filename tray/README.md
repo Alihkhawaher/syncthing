@@ -55,12 +55,14 @@ comparison with line numbers on both sides (unchanged stretches folded).
 
 Three fixes, for the ticked files or the one in view:
 
-- **Keep current**: the copy goes to the Recycle Bin.
-- **Use other version**: the current file goes to the Recycle Bin and the copy takes its name.
+- **Keep current**: the copy is set aside.
+- **Use other version**: the current file is set aside and the copy takes its name.
 - **Keep both**: the copy is renamed `<name> (from <device> <date>)<ext>`.
 
-Nothing is deleted permanently: if a file can't go to the Recycle Bin, that item fails and nothing
-changes.
+Nothing is ever deleted. "Set aside" moves the file to the folder's
+`.stversions\.stconflicts\<date-time>\`, which Syncthing never syncs, so you can always get it back. A
+move never replaces an existing file, "use other version" undoes itself if it can't finish, and if a
+file changed after you looked at it, nothing happens to it and you're told to look again.
 
 **Activity.** A live list of files synced, changed here, changed on the other device, deleted, or failed.
 

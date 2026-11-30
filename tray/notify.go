@@ -1,7 +1,9 @@
 package main
 
 import (
+	"encoding/json"
 	"log"
+	"os"
 	"sync"
 	"time"
 )
@@ -18,12 +20,29 @@ import (
 
 const errorSettle = time.Minute
 
+// notifyGate remembers when the last notification was shown, in a file
+// (path; empty = memory only), so restarting the tray or signing in again
+// does not reset the daily budget.
 type notifyGate struct {
 	mu   sync.Mutex
+	path string
 	last time.Time
 }
 
 func newNotifyGate() *notifyGate { return &notifyGate{} }
+
+func newNotifyGateFile(path string) *notifyGate {
+	g := &notifyGate{path: path}
+	if bs, err := os.ReadFile(path); err == nil {
+		var st struct {
+			Last time.Time `json:"lastNotification"`
+		}
+		if json.Unmarshal(bs, &st) == nil {
+			g.last = st.Last
+		}
+	}
+	return g
+}
 
 // allow reports whether a notification may be shown now (one per interval,
 // whatever its kind), and if so records it.
@@ -34,6 +53,10 @@ func (g *notifyGate) allow(every time.Duration, now time.Time) bool {
 		return false
 	}
 	g.last = now
+	if g.path != "" {
+		bs, _ := json.Marshal(map[string]time.Time{"lastNotification": now})
+		_ = os.WriteFile(g.path, bs, 0o644)
+	}
 	return true
 }
 

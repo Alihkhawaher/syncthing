@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/syncthing/syncthing/internal/db"
@@ -73,6 +74,11 @@ type folder struct {
 	scanErrors []FileError
 	pullErrors []FileError
 	errorsMut  sync.Mutex
+
+	// usnDirty blocks saving the change-journal position (folder_usn.go)
+	// until a full scan completes cleanly: set on scan errors, watcher
+	// restarts and a failed journal catch-up.
+	usnDirty atomic.Bool
 
 	doInSyncChan chan syncRequest
 
@@ -182,6 +188,11 @@ func (f *folder) Serve(ctx context.Context) error {
 	pullTimer := time.NewTimer(0)
 	pullTimer.Stop()
 
+	// Saves the change-journal position when the watcher has been quiet;
+	// a case in this loop so it never runs during a scan or pull.
+	usnQuietTicker := time.NewTicker(time.Minute)
+	defer usnQuietTicker.Stop()
+
 	f.setState(FolderIdle)
 
 	for {
@@ -251,11 +262,14 @@ func (f *folder) Serve(ctx context.Context) error {
 
 		case fsEvents := <-f.watchChan:
 			f.sl.DebugContext(ctx, "Scan due to watcher")
-			scanStart := time.Now()
 			err = f.scanSubdirs(ctx, fsEvents)
-			if err == nil {
-				f.saveUSNSafeCursor(scanStart)
+			if err != nil || f.hasScanErrors() {
+				f.usnDirty.Store(true)
 			}
+
+		case <-usnQuietTicker.C:
+			f.saveUSNQuietCursor()
+			continue
 
 		case <-f.restartWatchChan:
 			f.sl.DebugContext(ctx, "Restart watcher")
@@ -1088,9 +1102,14 @@ func (f *folder) scheduleWatchRestart() {
 // restartWatch should only ever be called synchronously. If you want to use
 // this asynchronously, you should probably use scheduleWatchRestart instead.
 func (f *folder) restartWatch(ctx context.Context) error {
+	f.usnDirty.Store(true) // events can be lost between the two watchers
 	f.stopWatch()
 	f.startWatch(ctx)
-	return f.scanSubdirs(ctx, nil)
+	err := f.scanSubdirs(ctx, nil)
+	if err == nil && !f.hasScanErrors() {
+		f.usnDirty.Store(false) // a clean full scan covers everything before it
+	}
+	return err
 }
 
 // startWatch should only ever be called synchronously. If you want to use
@@ -1223,6 +1242,7 @@ func (f *folder) scanOnWatchErr() {
 	err := f.watchErr
 	f.watchMut.Unlock()
 	if err != nil {
+		f.usnDirty.Store(true)
 		f.DelayScan(0)
 	}
 }

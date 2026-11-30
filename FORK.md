@@ -20,15 +20,21 @@ overflows into full rescans). With `STUSNJOURNAL=1`:
   (key `usnjournal/<folder id>` in the database). At the next start it scans only the paths the journal
   says changed since then, instead of the whole folder.
 - **Falls back to the normal full scan** when the journal can't answer: first run, journal recreated or
-  overwritten past the stored position, ignore patterns changed, a change at the folder root, more than
-  50,000 changed paths, or a non-NTFS volume. The periodic rescan (`rescanIntervalS`) still runs as a
-  safety net.
+  overwritten past the stored position, ignore patterns changed, the folder path changed, an empty local
+  index, a change at the folder root, more than 50,000 changed paths, a failed catch-up, or a non-NTFS
+  volume. The periodic rescan (`rescanIntervalS`) still runs as a safety net.
 - **No admin rights.** Uses `FSCTL_READ_UNPRIVILEGED_USN_JOURNAL` on a handle to the folder (Windows 10
   1709+). Those records carry no file names, so a record's file ID is turned into its path with
   `OpenFileById`. A deleted file whose path wasn't seen earlier is covered by rescanning its directory.
-- The stored position only moves past changes after the scan that covers them succeeded (start-up and
-  periodic scans store the position taken before they began; watcher scans store the watcher's position
-  from 2 min + 6 x `fsWatcherDelayS` before they began).
+- Paths are matched against the folder's **real** location (`GetFinalPathNameByHandle` on the folder
+  handle), so folders reached through a junction, `subst` drive or mount point work; a prefix must end at a
+  path separator (`D:\Sync2` is not inside `D:\Sync`).
+- **The stored position never runs ahead of what was scanned** (value: `<journal>:<usn>|<ignore hash>|<folder
+  path>`). It is written only (a) after a clean full scan, as the position taken before it began, or (b)
+  once a minute from the folder's own loop when the folder is idle and the watcher has handed on nothing for
+  2 min + 10 x `fsWatcherDelayS`. A "dirty" flag (scan errors, a failed catch-up, a watcher restart or
+  error) blocks both until a clean full scan. Only a full scan may record a new ignore hash. (Fable review,
+  2026-11-30.)
 
 The journal size matters: Windows' default (32 MB) can cover only hours on a busy drive. Enlarge it
 (admin): `fsutil usn createjournal m=1073741824 a=134217728 D:`.
@@ -55,11 +61,16 @@ query, instead of walking the folder on disk the way SyncTrayzor's conflict reso
 |---|---|
 | `GET /rest/db/conflicts[?folder=ID]` | Every conflict copy: original path, conflict time, which device's version lost (ID and name), size and modification time of both versions. |
 | `GET /rest/db/conflicts/content?folder=ID&file=F` | The bytes of a conflict copy or its original (first 4 MiB), for comparing. Any other file is refused. |
-| `POST /rest/db/conflicts/resolve` | `{"folder":ID,"items":[{"conflict":F,"action":A}]}` with `keep-original` (conflict copy to the Recycle Bin), `keep-conflict` (original to the Recycle Bin, the copy takes its name) or `keep-both` (copy renamed `<name> (from <device> <date>)<ext>`). The touched paths are rescanned at once. |
+| `POST /rest/db/conflicts/resolve` | `{"folder":ID,"items":[{"conflict":F,"action":A, "originalSize":…, "originalModified":…, "conflictSize":…}]}` with `keep-original` (the conflict copy is set aside), `keep-conflict` (the original is set aside and the copy takes its name) or `keep-both` (copy renamed `<name> (from <device> <date>)<ext>`). The optional sizes/time are what the caller showed: if the files changed since, the item fails. The touched paths are rescanned in the background. |
 
-Nothing is ever deleted permanently: if the Recycle Bin is not available, the item fails.
-Code: `lib/api/api_conflicts.go`, `internal/db/sqlite/folderdb_local.go` (`AllLocalConflictFiles`),
-`lib/osutil/trash_windows.go`.
+**Nothing is ever deleted.** "Set aside" moves the file into the folder's own
+`.stversions\.stconflicts\<date-time>\<path>`: a rename on the same volume (atomic, no size limit), into a
+folder Syncthing never syncs. Every move refuses to replace an existing file (`MoveFileEx` without
+`MOVEFILE_REPLACE_EXISTING`). `keep-conflict` is a swap that puts the original back if its second step
+fails. Only regular files are listed and touched. (Until 2026-11-30 this used the Recycle Bin, which
+silently deletes files it can't hold, e.g. ones larger than the bin; Fable review.)
+Code: `lib/api/api_conflicts.go`, `lib/osutil/movenoreplace_windows.go`, `lib/model/model_conflicts.go`,
+`internal/db/sqlite/folderdb_local.go` (`AllLocalConflictFiles`).
 
 ## 4. Syncthing Tray
 

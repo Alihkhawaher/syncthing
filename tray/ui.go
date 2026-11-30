@@ -68,15 +68,31 @@ func (u *UI) balloonPage() page {
 	return u.balloonPg
 }
 
+// windowCall runs a call on a Gio window that may be closing at the same
+// moment; Gio panics when it can no longer wake the window.
+func windowCall(f func()) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Println("window call on a closing window:", r)
+		}
+	}()
+	f()
+}
+
+// openMu makes Open one-at-a-time: two callers (a click and a second
+// sttray.exe) must not both set up the same new window.
+var openMu sync.Mutex
+
 // Open shows the window on a page, creating it if needed.
 func (u *UI) Open(p page) {
+	openMu.Lock()
+	defer openMu.Unlock()
 	u.mu.Lock()
 	u.page = p
 	w := u.win
 	if w != nil {
 		u.mu.Unlock()
-		w.Perform(system.ActionRaise)
-		w.Invalidate()
+		windowCall(func() { w.Perform(system.ActionRaise); w.Invalidate() })
 		return
 	}
 	w = new(app.Window)
@@ -103,7 +119,7 @@ func (u *UI) Close() {
 	w := u.win
 	u.mu.Unlock()
 	if w != nil {
-		w.Perform(system.ActionClose)
+		windowCall(func() { w.Perform(system.ActionClose) })
 	}
 }
 
@@ -112,7 +128,7 @@ func (u *UI) Invalidate() {
 	w := u.win
 	u.mu.Unlock()
 	if w != nil {
-		w.Invalidate()
+		windowCall(w.Invalidate)
 	}
 }
 
@@ -121,13 +137,13 @@ func (u *UI) loop(w *app.Window) {
 	for {
 		switch e := w.Event().(type) {
 		case app.DestroyEvent:
+			u.cf.reset() // before the window is marked gone, so a new one starts clean
 			u.mu.Lock()
 			u.win = nil
 			if u.stopSampler != nil {
 				u.stopSampler()
 			}
 			u.mu.Unlock()
-			u.cf.reset()
 			if e.Err != nil {
 				log.Println("window:", e.Err)
 			}

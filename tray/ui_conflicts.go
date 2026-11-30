@@ -621,8 +621,8 @@ func decodeText(b []byte) []byte {
 }
 
 var actionDone = map[string]string{
-	"keep-original": "Kept the current file; the other version went to the Recycle Bin",
-	"keep-conflict": "Used the other version; the previous file went to the Recycle Bin",
+	"keep-original": "Kept the current file; the other version was set aside in .stversions\\.stconflicts",
+	"keep-conflict": "Used the other version; the previous file was set aside in .stversions\\.stconflicts",
 	"keep-both":     "Kept both; the other version was renamed",
 }
 
@@ -656,7 +656,7 @@ func (p *conflictsPage) resolve(u *UI, targets []Conflict, action string) {
 			}
 			var items []ResolveItem
 			for _, c := range byFolder[f] {
-				items = append(items, ResolveItem{Conflict: c.Conflict, Action: action})
+				items = append(items, resolveItemFor(c, action))
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			res, err := cl.Resolve(ctx, f, items)

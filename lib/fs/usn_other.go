@@ -20,7 +20,7 @@ func USNEnabled() bool { return false }
 
 func USNCursor(string) (string, error) { return "", errors.New("change journal: not supported") }
 
-func USNSafeCursor(string, time.Time) (string, bool) { return "", false }
+func USNQuietCursor(string, time.Duration) (string, bool) { return "", false }
 
 func USNChangedSince(string, string, Matcher) ([]string, bool, error) { return nil, false, nil }
 

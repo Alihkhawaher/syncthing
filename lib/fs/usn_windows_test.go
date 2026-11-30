@@ -139,6 +139,30 @@ func TestUSNChangedSinceIgnoresOtherFolders(t *testing.T) {
 	}
 }
 
+func TestUSNResolverRelNeedsSeparator(t *testing.T) {
+	r := &usnResolver{roots: []string{`D:\Sync`}}
+	for in, want := range map[string]string{
+		`D:\Sync`:          ".",
+		`D:\Sync\`:         ".",
+		`D:\Sync\a\b.txt`:  `a\b.txt`,
+		`d:\sync\A.txt`:    `A.txt`,
+		`D:\Sync2\x.txt`:   "",
+		`D:\Syncthing.txt`: "",
+		`D:\Other\x`:       "",
+	} {
+		got, ok := r.rel(in)
+		if want == "" {
+			if ok {
+				t.Errorf("%s: got %q, want outside", in, got)
+			}
+			continue
+		}
+		if !ok || got != want {
+			t.Errorf("%s: got %q %v, want %q", in, got, ok, want)
+		}
+	}
+}
+
 func TestUSNWatch(t *testing.T) {
 	t.Setenv("STUSNJOURNAL", "1")
 	old := usnPollInterval
@@ -190,7 +214,12 @@ func TestUSNWatch(t *testing.T) {
 	if _, ok := got["."]; ok {
 		t.Errorf("unexpected full-folder event")
 	}
-	if c, ok := USNSafeCursor(dir, time.Now()); !ok || c == "" {
-		t.Errorf("no safe cursor recorded")
+	// Changes were just handed on: the position is not safe to store yet.
+	if c, ok := USNQuietCursor(dir, time.Hour); ok {
+		t.Errorf("quiet cursor %q right after a delivery", c)
+	}
+	// With no quiet period required it is available.
+	if c, ok := USNQuietCursor(dir, 0); !ok || c == "" {
+		t.Errorf("no cursor recorded")
 	}
 }

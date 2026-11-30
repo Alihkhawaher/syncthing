@@ -114,7 +114,33 @@ func runSetup(args []string) bool {
 		os.Exit(1)
 	}
 	messageBox(title, strings.Join(lines, "\n"), false)
+	if pendingSelfDelete != "" {
+		// Only now, after the window is closed: this process exits right
+		// after, so the short delay lets the file be deleted.
+		bin := filepath.Dir(pendingSelfDelete)
+		_ = hiddenCmd("cmd", "/C", fmt.Sprintf(`ping -n 3 127.0.0.1 >nul & del /f /q "%s" & rmdir "%s"`, pendingSelfDelete, bin)).Start()
+	}
 	return true
+}
+
+// pendingSelfDelete is set by uninstall when the running program is the
+// bin\sttray.exe being removed.
+var pendingSelfDelete string
+
+// exeFromCommandLine returns the program path of a Run-key style command
+// line: `"C:\Program Files\X\x.exe" -flag` or `C:\x.exe -flag`.
+func exeFromCommandLine(cl string) string {
+	cl = strings.TrimSpace(cl)
+	if strings.HasPrefix(cl, `"`) {
+		if end := strings.Index(cl[1:], `"`); end >= 0 {
+			return cl[1 : 1+end]
+		}
+		return strings.Trim(cl, `"`)
+	}
+	if i := strings.IndexByte(cl, ' '); i >= 0 {
+		return cl[:i]
+	}
+	return cl
 }
 
 func statePath(project string) string { return filepath.Join(dataDirFor(project), "install-state.json") }
@@ -133,17 +159,18 @@ func saveInstallState(project string, st installState) error {
 }
 
 // quitRunningTray asks a running sttray.exe to quit and waits for it.
-func quitRunningTray() bool {
+// found: there was one; err: it is still running after the wait.
+func quitRunningTray() (found bool, err error) {
 	if !askRunningToQuit() {
-		return false
+		return false, nil
 	}
 	for i := 0; i < 90; i++ { // stopping Syncthing can take up to 30 s
 		time.Sleep(500 * time.Millisecond)
 		if !askRunningToQuitProbe() {
-			return true
+			return true, nil
 		}
 	}
-	return true
+	return true, errors.New("the running Syncthing Tray did not quit within 45 s; quit it from its menu and run this again")
 }
 
 func askRunningToQuitProbe() bool {
@@ -205,7 +232,9 @@ func install(project, syncthingSrc string) ([]string, error) {
 	if err := os.MkdirAll(filepath.Join(local, "logs"), 0o755); err != nil {
 		return out, err
 	}
-	if quitRunningTray() {
+	if found, err := quitRunningTray(); err != nil {
+		return out, err
+	} else if found {
 		out = append(out, "Stopped the running Syncthing Tray.")
 	}
 
@@ -213,20 +242,27 @@ func install(project, syncthingSrc string) ([]string, error) {
 	st.InstalledAt = time.Now()
 
 	// SyncTrayzor: stop it and its start at sign-in.
+	stz := `C:\Program Files\SyncTrayzor\SyncTrayzor.exe`
 	if k, err := registry.OpenKey(registry.CURRENT_USER, runKey, registry.QUERY_VALUE|registry.SET_VALUE); err == nil {
 		if v, _, err := k.GetStringValue("SyncTrayzor"); err == nil {
 			st.SyncTrayzorRunValue = v
+			if p := exeFromCommandLine(v); p != "" {
+				stz = p // wherever it is installed
+			}
 			if err := k.DeleteValue("SyncTrayzor"); err == nil {
 				out = append(out, "SyncTrayzor no longer starts at sign-in (restored by uninstall).")
 			}
 		}
 		k.Close()
 	}
-	if stz := `C:\Program Files\SyncTrayzor\SyncTrayzor.exe`; processRunning("SyncTrayzor.exe") {
+	if processRunning("SyncTrayzor.exe") {
 		st.SyncTrayzorWasActive = true
 		_ = hiddenCmd(stz, "--shutdown").Run()
 		for i := 0; i < 60 && (processRunning("SyncTrayzor.exe") || processRunning("syncthing.exe") || processRunning("syncthing-fork.exe")); i++ {
 			time.Sleep(time.Second)
+		}
+		if processRunning("SyncTrayzor.exe") {
+			return out, errors.New("SyncTrayzor is still running; quit it from its tray menu and run this again")
 		}
 		out = append(out, "Closed SyncTrayzor and its Syncthing.")
 	}
@@ -292,7 +328,9 @@ func install(project, syncthingSrc string) ([]string, error) {
 
 func uninstall(project string, purge bool) ([]string, error) {
 	var out []string
-	if quitRunningTray() {
+	if found, err := quitRunningTray(); err != nil {
+		return out, err
+	} else if found {
 		out = append(out, "Stopped Syncthing Tray and its Syncthing.")
 	}
 	if err := setAutostart(false, ""); err != nil {
@@ -302,7 +340,7 @@ func uninstall(project string, purge bool) ([]string, error) {
 
 	st := loadInstallState(project)
 	if st.SyncTrayzorRunValue != "" {
-		if _, err := os.Stat(strings.Trim(strings.Fields(st.SyncTrayzorRunValue)[0], `"`)); err == nil {
+		if _, err := os.Stat(exeFromCommandLine(st.SyncTrayzorRunValue)); err == nil {
 			if k, err := registry.OpenKey(registry.CURRENT_USER, runKey, registry.SET_VALUE); err == nil {
 				if k.SetStringValue("SyncTrayzor", st.SyncTrayzorRunValue) == nil {
 					out = append(out, "SyncTrayzor starts at sign-in again.")
@@ -316,18 +354,26 @@ func uninstall(project string, purge bool) ([]string, error) {
 	// itself: a short-lived hidden cmd deletes it after this process exits.
 	bin := filepath.Join(project, "bin")
 	self, _ := os.Executable()
+	var failed []string
 	for _, name := range []string{"syncthing.exe", "syncthing.exe.old", "sttray.exe.old"} {
-		_ = os.Remove(filepath.Join(bin, name))
+		if err := os.Remove(filepath.Join(bin, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			failed = append(failed, name)
+		}
 	}
 	trayExe := filepath.Join(bin, "sttray.exe")
 	if same, _ := sameFile(self, trayExe); same {
-		cmd := hiddenCmd("cmd", "/C", fmt.Sprintf(`ping -n 3 127.0.0.1 >nul & del /f /q "%s" & rmdir "%s"`, trayExe, bin))
-		_ = cmd.Start()
+		pendingSelfDelete = trayExe // after the result window closes (runSetup)
 	} else {
-		_ = os.Remove(trayExe)
-		_ = os.Remove(bin)
+		if err := os.Remove(trayExe); err != nil && !errors.Is(err, os.ErrNotExist) {
+			failed = append(failed, "sttray.exe")
+		}
+		_ = os.Remove(bin) // only if empty
 	}
-	out = append(out, "Removed the programs from "+bin)
+	if len(failed) > 0 {
+		out = append(out, "Could not remove from "+bin+" (in use?): "+strings.Join(failed, ", "))
+	} else {
+		out = append(out, "Removed the programs from "+bin)
+	}
 
 	if purge {
 		if err := os.RemoveAll(dataDirFor(project)); err != nil {

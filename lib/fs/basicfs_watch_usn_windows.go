@@ -38,18 +38,23 @@ func (f *BasicFilesystem) tryUSNWatch(ctx context.Context, name string, roots []
 		slog.Info("Change journal not available; using the normal watcher", slog.String("path", f.root), slogutil.Error(err))
 		return nil, nil, false
 	}
+	res, err := newUSNResolver(j, f, roots)
+	if err != nil {
+		j.close()
+		slog.Info("Change journal: can't tell the folder's real location; using the normal watcher", slog.String("path", f.root), slogutil.Error(err))
+		return nil, nil, false
+	}
 	outChan := make(chan Event)
 	errChan := make(chan error)
 	recordUSNProgress(f.root, id, next, time.Now())
 	slog.Info("Watching through the NTFS change journal", slog.String("path", f.root))
-	go f.usnWatchLoop(ctx, j, id, next, roots, ignore, outChan, errChan)
+	go f.usnWatchLoop(ctx, j, res, id, next, ignore, outChan, errChan)
 	return outChan, errChan, true
 }
 
-func (f *BasicFilesystem) usnWatchLoop(ctx context.Context, j *usnJournal, id uint64, cursor int64, roots []string, ignore Matcher, outChan chan<- Event, errChan chan<- error) {
+func (f *BasicFilesystem) usnWatchLoop(ctx context.Context, j *usnJournal, res *usnResolver, id uint64, cursor int64, ignore Matcher, outChan chan<- Event, errChan chan<- error) {
 	defer j.close()
 	defer forgetUSNProgress(f.root)
-	res := newUSNResolver(j, f, roots)
 	ticker := time.NewTicker(usnPollInterval)
 	defer ticker.Stop()
 
@@ -74,7 +79,6 @@ func (f *BasicFilesystem) usnWatchLoop(ctx context.Context, j *usnJournal, id ui
 			return
 		case <-ticker.C:
 		}
-		pollStart := time.Now()
 		qid, first, next, err := j.query()
 		if err != nil {
 			fail(err)
@@ -90,11 +94,13 @@ func (f *BasicFilesystem) usnWatchLoop(ctx context.Context, j *usnJournal, id ui
 			if !send(Event{Name: ".", Type: NonRemove}) {
 				return
 			}
-			recordUSNProgress(f.root, id, cursor, pollStart)
+			now := time.Now()
+			recordUSNProgress(f.root, id, cursor, now)
+			markUSNDelivery(f.root, now)
 			continue
 		}
 		if cursor >= next {
-			recordUSNProgress(f.root, id, cursor, pollStart)
+			recordUSNProgress(f.root, id, cursor, time.Now())
 			continue
 		}
 		batch := map[string]EventType{}
@@ -126,6 +132,12 @@ func (f *BasicFilesystem) usnWatchLoop(ctx context.Context, j *usnJournal, id ui
 			}
 			l.Debugln(f.Type(), f.URI(), "Watch (journal): Sending", rel, typ)
 		}
-		recordUSNProgress(f.root, id, cursor, pollStart)
+		// Stamped after the sends: the position is "everything up to here
+		// has been handed on", as of now (not as of the poll's start).
+		now := time.Now()
+		recordUSNProgress(f.root, id, cursor, now)
+		if len(batch) > 0 {
+			markUSNDelivery(f.root, now)
+		}
 	}
 }

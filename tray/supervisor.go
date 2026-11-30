@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
 	"os"
 	"os/exec"
@@ -11,69 +12,125 @@ import (
 	"time"
 )
 
-// Supervisor runs syncthing.exe hidden, restarts it if it dies, and stops
+// Supervisor runs syncthing.exe hidden, restarts it if it crashes, and stops
 // it cleanly. Syncthing writes and rotates its own log file; the tray never
 // reads its output (SyncTrayzor parses every line, which costs CPU).
+//
+// Each started process belongs to one generation. Stop and Restart bump the
+// generation and wait for that process's own done channel, so a requested
+// stop is never mistaken for a crash and a restart can never leave two loops
+// (and two syncthing.exe) running (review 2026-11-30, 4.1).
 type Supervisor struct {
-	mut      sync.Mutex
+	mu       sync.Mutex
 	settings Settings
-	cmd      *exec.Cmd
-	stopping bool
-	pid      int
-	onExit   func(unexpected bool, err error) // called after an unexpected exit, before the restart
+	gen      int
+	cur      *svProc // the process this supervisor started, if running
+	onExit   func(unexpected bool, err error)
 	client   func() *Client
 }
 
-const createNoWindow = 0x08000000
+type svProc struct {
+	cmd  *exec.Cmd
+	done chan struct{} // closed when the process has exited
+	err  error
+}
+
+const (
+	createNoWindow = 0x08000000
+	exitRestart    = 3 // Syncthing's "restart me" (we run it with --no-restart)
+)
 
 func newSupervisor(s Settings, client func() *Client, onExit func(bool, error)) *Supervisor {
 	return &Supervisor{settings: s, client: client, onExit: onExit}
 }
 
-// Running reports whether a Syncthing we can talk to is up, ours or not.
-func (sv *Supervisor) reachable() bool {
-	c := sv.client()
-	if c == nil {
-		return false
+// reachable reports whether a Syncthing answers, ours or not. Start-up and
+// database migrations can keep the API silent for a while, so it retries.
+func (sv *Supervisor) reachable(tries int) bool {
+	for i := 0; i < tries; i++ {
+		if c := sv.client(); c != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			err := c.Ping(ctx)
+			cancel()
+			if err == nil {
+				return true
+			}
+		}
+		if i < tries-1 {
+			time.Sleep(2 * time.Second)
+		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	return c.Ping(ctx) == nil
+	return false
 }
 
 // PID is the process the tray started, or 0 when attached to another one.
 func (sv *Supervisor) PID() int {
-	sv.mut.Lock()
-	defer sv.mut.Unlock()
-	return sv.pid
+	sv.mu.Lock()
+	defer sv.mu.Unlock()
+	if sv.cur != nil && sv.cur.cmd.Process != nil {
+		return sv.cur.cmd.Process.Pid
+	}
+	return 0
 }
 
-// Start launches Syncthing unless one is already answering, then keeps it
-// running until Stop.
+func (sv *Supervisor) getSettings() Settings {
+	sv.mu.Lock()
+	defer sv.mu.Unlock()
+	return sv.settings
+}
+
+// Start launches Syncthing unless one is already answering (then the tray
+// only attaches to it), and keeps it running until Stop.
 func (sv *Supervisor) Start() {
-	if !sv.settings.StartSyncthing {
+	if !sv.getSettings().StartSyncthing {
 		return
 	}
-	if sv.reachable() {
+	if sv.reachable(3) {
 		log.Println("supervisor: Syncthing already running; attaching")
 		return
 	}
-	go sv.loop()
+	sv.mu.Lock()
+	gen := sv.gen
+	sv.mu.Unlock()
+	go sv.loop(gen)
 }
 
-func (sv *Supervisor) loop() {
+func (sv *Supervisor) loop(gen int) {
 	backoff := []time.Duration{2 * time.Second, 5 * time.Second, 15 * time.Second, time.Minute}
 	fails := 0
 	for {
 		started := time.Now()
-		err := sv.runOnce()
-		sv.mut.Lock()
-		stopping := sv.stopping
-		sv.pid = 0
-		sv.mut.Unlock()
-		if stopping {
+		p, err := sv.startProc(gen)
+		if err != nil {
+			log.Println("supervisor: start:", err)
+		} else {
+			<-p.done
+			err = p.err
+		}
+		sv.mu.Lock()
+		if sv.cur == p {
+			sv.cur = nil
+		}
+		current := sv.gen == gen
+		sv.mu.Unlock()
+		if !current {
+			return // stopped or restarted on purpose
+		}
+
+		code := exitCode(err)
+		switch {
+		case p != nil && code == exitRestart:
+			log.Println("supervisor: Syncthing asked to restart")
+			continue
+		case p != nil && err == nil && code == 0:
+			// "Shut down" from Syncthing's web page: leave it stopped.
+			log.Println("supervisor: Syncthing shut down on request; not restarting")
+			if sv.onExit != nil {
+				sv.onExit(false, nil)
+			}
 			return
 		}
+
 		if sv.onExit != nil {
 			sv.onExit(true, err)
 		}
@@ -84,15 +141,26 @@ func (sv *Supervisor) loop() {
 		fails++
 		log.Printf("supervisor: Syncthing exited (%v); restarting in %v", err, wait)
 		time.Sleep(wait)
-		if sv.reachable() { // someone else started one meanwhile
+		sv.mu.Lock()
+		current = sv.gen == gen
+		sv.mu.Unlock()
+		if !current || sv.reachable(1) { // stopped meanwhile, or someone else started one
 			return
 		}
 	}
 }
 
-func (sv *Supervisor) runOnce() error {
+func exitCode(err error) int {
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		return ee.ExitCode()
+	}
+	return 0
+}
+
+func (sv *Supervisor) startProc(gen int) (*svProc, error) {
+	s := sv.getSettings()
 	_ = os.MkdirAll(logsDir(), 0o755)
-	s := sv.settings
 	args := []string{
 		"serve", "--no-browser", "--no-restart",
 		"--log-file=" + filepath.Join(logsDir(), "syncthing.log"),
@@ -108,52 +176,71 @@ func (sv *Supervisor) runOnce() error {
 	}
 	cmd.Env = append(cmd.Env, "STNOUPGRADE=1")
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
-	if err := cmd.Start(); err != nil {
-		return err
+
+	sv.mu.Lock()
+	if sv.gen != gen {
+		sv.mu.Unlock()
+		return nil, errors.New("stopped")
 	}
-	sv.mut.Lock()
-	sv.cmd = cmd
-	sv.pid = cmd.Process.Pid
-	sv.mut.Unlock()
+	if err := cmd.Start(); err != nil {
+		sv.mu.Unlock()
+		return nil, err
+	}
+	p := &svProc{cmd: cmd, done: make(chan struct{})}
+	sv.cur = p
+	sv.mu.Unlock()
 	log.Printf("supervisor: started %s (pid %d)", s.syncthingExe(), cmd.Process.Pid)
-	return cmd.Wait()
+	go func() {
+		p.err = cmd.Wait()
+		close(p.done)
+	}()
+	return p, nil
 }
 
-// Stop asks Syncthing to shut down and waits up to 30 s before killing it.
-// When attached to a Syncthing the tray did not start, it is left running.
-func (sv *Supervisor) Stop() {
-	sv.mut.Lock()
-	sv.stopping = true
-	cmd := sv.cmd
-	sv.mut.Unlock()
-	if cmd == nil || cmd.Process == nil {
+// Stop asks the Syncthing this supervisor started to shut down and waits up
+// to timeout before killing it. A Syncthing the tray only attached to is
+// left running.
+func (sv *Supervisor) Stop(timeout time.Duration) {
+	sv.mu.Lock()
+	sv.gen++
+	p := sv.cur
+	sv.mu.Unlock()
+	if p == nil {
 		return
 	}
 	if c := sv.client(); c != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), min(5*time.Second, timeout))
 		_ = c.Shutdown(ctx)
 		cancel()
 	}
-	done := make(chan struct{})
-	go func() { _, _ = cmd.Process.Wait(); close(done) }()
 	select {
-	case <-done:
-	case <-time.After(30 * time.Second):
-		_ = cmd.Process.Kill()
+	case <-p.done:
+	case <-time.After(timeout):
+		_ = p.cmd.Process.Kill()
+		<-p.done
 	}
 }
 
-// Restart restarts Syncthing (ours: stop and start with current settings;
-// attached: ask it to restart itself is not possible with --no-restart, so
-// it is shut down and started by us).
+// Restart stops Syncthing and starts it with the given settings. When the
+// tray is only attached, it asks that Syncthing to restart itself.
 func (sv *Supervisor) Restart(s Settings) {
-	sv.Stop()
-	sv.mut.Lock()
-	sv.settings = s
-	sv.stopping = false
-	sv.cmd = nil
-	sv.mut.Unlock()
-	if !sv.reachable() {
-		go sv.loop()
+	sv.mu.Lock()
+	attached := sv.cur == nil
+	sv.mu.Unlock()
+	if attached && sv.reachable(1) {
+		if c := sv.client(); c != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			_ = c.post(ctx, "/rest/system/restart", nil, nil)
+			cancel()
+		}
+		sv.mu.Lock()
+		sv.settings = s
+		sv.mu.Unlock()
+		return
 	}
+	sv.Stop(30 * time.Second)
+	sv.mu.Lock()
+	sv.settings = s
+	sv.mu.Unlock()
+	sv.Start()
 }

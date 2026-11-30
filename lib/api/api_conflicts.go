@@ -12,10 +12,17 @@ package api
 //	GET  /rest/db/conflicts/content?folder=ID&file=F  bytes of a conflict copy or its original (max 4 MiB)
 //	POST /rest/db/conflicts/resolve                   {"folder":ID,"items":[{"conflict":F,"action":A}]}
 //
-// Actions: "keep-original" (conflict copy to the Recycle Bin), "keep-conflict"
-// (original to the Recycle Bin, conflict copy takes its name), "keep-both"
-// (conflict copy renamed "<name> (from <device> <date>)<ext>"). Nothing is
-// ever deleted permanently: if the Recycle Bin is unavailable the item fails.
+// Actions: "keep-original" (the conflict copy is set aside), "keep-conflict"
+// (the original is set aside and the conflict copy takes its name),
+// "keep-both" (the conflict copy is renamed "<name> (from <device> <date>)<ext>").
+//
+// Nothing is ever deleted. "Set aside" moves the file into the folder's
+// .stversions\.stconflicts\<date-time>\ (same volume: an atomic rename, no
+// size limit; .stversions never syncs). Every move refuses to replace an
+// existing file. keep-conflict is a swap that is rolled back if its second
+// step fails. Optional per-item preconditions (originalSize,
+// originalModified, conflictSize) make the call fail if the files changed
+// after the caller showed them.
 
 import (
 	"encoding/json"
@@ -32,6 +39,7 @@ import (
 
 	"github.com/syncthing/syncthing/lib/config"
 	"github.com/syncthing/syncthing/lib/osutil"
+	"github.com/syncthing/syncthing/lib/protocol"
 )
 
 // <name>.sync-conflict-<yyyymmdd>-<hhmmss>-<short device id><ext>
@@ -95,15 +103,17 @@ func (s *service) folderConflicts(fcfg config.FolderConfiguration) ([]conflictEn
 	out := make([]conflictEntry, 0, len(files))
 	for _, fm := range files {
 		orig, at, dev, ok := parseConflictName(fm.Name)
-		if !ok {
+		if !ok || fm.Type != protocol.FileInfoTypeFile {
+			// Only files: a directory named like a conflict copy must never be
+			// set aside as a whole tree.
 			continue
 		}
 		// The index lags behind the disk until the next scan of that path
 		// (a full scan can take many minutes): don't list copies that are
-		// already gone, e.g. just resolved.
+		// already gone, e.g. just resolved, or that are not regular files now.
 		if abs, err := folderAbs(fcfg, fm.Name); err != nil {
 			continue
-		} else if _, err := os.Lstat(abs); errors.Is(err, os.ErrNotExist) {
+		} else if st, err := os.Lstat(abs); err != nil || !st.Mode().IsRegular() {
 			continue
 		}
 		e := conflictEntry{
@@ -210,12 +220,20 @@ func (s *service) getDBConflictContent(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.Copy(w, io.LimitReader(fd, conflictContentMax))
 }
 
+type conflictResolveItem struct {
+	Conflict string `json:"conflict"`
+	Action   string `json:"action"`
+	// Optional preconditions: what the caller showed the user. If given and
+	// the files on disk differ, the item fails instead of acting on a
+	// version nobody looked at.
+	OriginalSize     *int64     `json:"originalSize,omitempty"`
+	OriginalModified *time.Time `json:"originalModified,omitempty"`
+	ConflictSize     *int64     `json:"conflictSize,omitempty"`
+}
+
 type conflictResolveRequest struct {
-	Folder string `json:"folder"`
-	Items  []struct {
-		Conflict string `json:"conflict"`
-		Action   string `json:"action"`
-	} `json:"items"`
+	Folder string                `json:"folder"`
+	Items  []conflictResolveItem `json:"items"`
 }
 
 type conflictResolveResult struct {
@@ -245,6 +263,7 @@ func (s *service) postDBConflictsResolve(w http.ResponseWriter, r *http.Request)
 
 	results := make([]conflictResolveResult, 0, len(req.Items))
 	var touched []string
+	stamp := time.Now().Format("20060102-150405")
 	for _, it := range req.Items {
 		res := conflictResolveResult{Conflict: it.Conflict, Action: it.Action}
 		e, known := byConflict[it.Conflict]
@@ -253,7 +272,12 @@ func (s *service) postDBConflictsResolve(w http.ResponseWriter, r *http.Request)
 			results = append(results, res)
 			continue
 		}
-		newName, err := s.resolveConflict(fcfg, e, it.Action)
+		if err := checkPreconditions(fcfg, e, it); err != nil {
+			res.Error = err.Error()
+			results = append(results, res)
+			continue
+		}
+		newName, err := s.resolveConflict(fcfg, e, it.Action, stamp)
 		if err != nil {
 			res.Error = err.Error()
 		} else {
@@ -275,7 +299,58 @@ func (s *service) postDBConflictsResolve(w http.ResponseWriter, r *http.Request)
 	sendJSON(w, results)
 }
 
-func (s *service) resolveConflict(fcfg config.FolderConfiguration, e conflictEntry, action string) (string, error) {
+// checkPreconditions fails when the caller passed what it showed and the
+// files on disk no longer match it.
+func checkPreconditions(fcfg config.FolderConfiguration, e conflictEntry, it conflictResolveItem) error {
+	changed := errors.New("the file changed since it was shown; refresh and look again")
+	if it.OriginalSize != nil || it.OriginalModified != nil {
+		abs, err := folderAbs(fcfg, e.Original)
+		if err != nil {
+			return err
+		}
+		st, err := os.Lstat(abs)
+		if err != nil {
+			return changed
+		}
+		if it.OriginalSize != nil && st.Size() != *it.OriginalSize {
+			return changed
+		}
+		if it.OriginalModified != nil {
+			d := st.ModTime().Sub(*it.OriginalModified)
+			if d > 2*time.Second || d < -2*time.Second {
+				return changed
+			}
+		}
+	}
+	if it.ConflictSize != nil {
+		abs, err := folderAbs(fcfg, e.Conflict)
+		if err != nil {
+			return err
+		}
+		if st, err := os.Lstat(abs); err != nil || st.Size() != *it.ConflictSize {
+			return changed
+		}
+	}
+	return nil
+}
+
+// setAside moves rel (absolute abs) to .stversions\.stconflicts\<stamp>\rel
+// and returns where it went. Never replaces anything.
+func setAside(fcfg config.FolderConfiguration, rel, abs, stamp string) (string, error) {
+	dst, err := folderAbs(fcfg, path.Join(".stversions", ".stconflicts", stamp, rel))
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return "", err
+	}
+	if err := osutil.MoveNoReplace(abs, dst); err != nil {
+		return "", fmt.Errorf("could not set %s aside: %w", path.Base(rel), err)
+	}
+	return dst, nil
+}
+
+func (s *service) resolveConflict(fcfg config.FolderConfiguration, e conflictEntry, action, stamp string) (string, error) {
 	conflictAbs, err := folderAbs(fcfg, e.Conflict)
 	if err != nil {
 		return "", err
@@ -286,17 +361,26 @@ func (s *service) resolveConflict(fcfg config.FolderConfiguration, e conflictEnt
 	}
 	switch action {
 	case "keep-original":
-		return "", osutil.Trash(conflictAbs)
+		_, err := setAside(fcfg, e.Conflict, conflictAbs, stamp)
+		return "", err
 
 	case "keep-conflict":
+		// A swap: set the original aside, move the copy into its place, and
+		// put the original back if that second step fails.
+		aside := ""
 		if _, err := os.Lstat(originalAbs); err == nil {
-			if err := osutil.Trash(originalAbs); err != nil {
-				return "", fmt.Errorf("could not move the current file to the Recycle Bin: %w", err)
+			if aside, err = setAside(fcfg, e.Original, originalAbs, stamp); err != nil {
+				return "", err
 			}
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return "", err
 		}
-		if err := os.Rename(conflictAbs, originalAbs); err != nil {
+		if err := osutil.MoveNoReplace(conflictAbs, originalAbs); err != nil {
+			if aside != "" {
+				if rerr := osutil.MoveNoReplace(aside, originalAbs); rerr != nil {
+					return "", fmt.Errorf("%w; and putting the original back failed: %v (it is safe in %s)", err, rerr, aside)
+				}
+			}
 			return "", err
 		}
 		return e.Original, nil
@@ -315,7 +399,10 @@ func (s *service) resolveConflict(fcfg config.FolderConfiguration, e conflictEnt
 				return "", err
 			}
 			if _, err := os.Lstat(candAbs); errors.Is(err, os.ErrNotExist) {
-				if err := os.Rename(conflictAbs, candAbs); err != nil {
+				if err := osutil.MoveNoReplace(conflictAbs, candAbs); err != nil {
+					if _, serr := os.Lstat(candAbs); serr == nil {
+						continue // taken meanwhile: try the next name
+					}
 					return "", err
 				}
 				return candidate, nil

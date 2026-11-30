@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"path"
+	"path/filepath"
 	"runtime"
 	"sync"
 	"time"
@@ -54,7 +55,7 @@ func newTrayApp(s Settings) *trayApp {
 		trayDirty:        make(chan struct{}, 1),
 		discGen:          map[string]int{},
 		announced:        map[string]bool{},
-		gate:             newNotifyGate(),
+		gate:             newNotifyGateFile(filepath.Join(dataDir(), "notify-state.json")),
 	}
 	a.ctx, a.cancel = context.WithCancel(context.Background())
 	a.st = newState(a.stateChanged)
@@ -72,7 +73,8 @@ func newTrayApp(s Settings) *trayApp {
 			a.ui.Open(page(p))
 		},
 		onBalloon: func() { a.ui.Open(a.ui.balloonPage()) },
-		onQuit:    a.Quit,
+		onQuit:       a.Quit,
+		onEndSession: a.EndSession,
 	}
 	return a
 }
@@ -340,12 +342,24 @@ func (a *trayApp) RestartSyncthing() {
 	}()
 }
 
+var quitOnce sync.Once
+
 func (a *trayApp) Quit() {
-	log.Println("sttray quitting")
-	a.ui.Close()
-	a.sup.Stop()
-	a.tray.Quit()
-	time.Sleep(300 * time.Millisecond)
-	a.cancel()
-	os.Exit(0)
+	quitOnce.Do(func() {
+		log.Println("sttray quitting")
+		a.ui.Close()
+		a.sup.Stop(30 * time.Second)
+		a.tray.Quit()
+		time.Sleep(300 * time.Millisecond)
+		a.cancel()
+		os.Exit(0)
+	})
+}
+
+// EndSession runs when Windows shuts down or the user signs out. It must be
+// quick: Windows only waits a few seconds. Without it Syncthing (which has no
+// console to receive a signal) would be killed mid-write every shutdown.
+func (a *trayApp) EndSession() {
+	log.Println("Windows session ending: stopping Syncthing")
+	a.sup.Stop(4 * time.Second)
 }
