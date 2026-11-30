@@ -19,6 +19,7 @@ type overviewPage struct {
 	rescanAll     widget.Clickable
 	pauseAll      widget.Clickable
 	conflictsTile widget.Clickable
+	devicesTile   widget.Clickable
 	folders       map[string]*folderWidgets
 }
 
@@ -62,6 +63,9 @@ func (p *overviewPage) layout(gtx C, u *UI, snap Snapshot) D {
 	}
 	if p.conflictsTile.Clicked(gtx) {
 		u.setPage(pageConflicts)
+	}
+	if p.devicesTile.Clicked(gtx) {
+		u.setPage(pageDevices)
 	}
 	for _, f := range snap.Folders {
 		w := p.fw(f.ID)
@@ -164,7 +168,7 @@ func (p *overviewPage) tiles(gtx C, u *UI, snap Snapshot) D {
 		}),
 		gap,
 		layout.Flexed(1, func(gtx C) D {
-			return statTile(th, gtx, "Devices", fmt.Sprintf("%d / %d", connected, len(snap.Devices)), "connected now", devCol, nil)
+			return statTile(th, gtx, "Devices", fmt.Sprintf("%d / %d", connected, len(snap.Devices)), "connected now", devCol, &p.devicesTile)
 		}),
 		gap,
 		layout.Flexed(1, func(gtx C) D {

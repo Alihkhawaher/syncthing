@@ -295,7 +295,7 @@ func (p *devicesPage) layout(gtx C, u *UI, snap Snapshot) D {
 	}
 
 	// --- clicks ---
-	if p.add.Clicked(gtx) {
+	if p.add.Clicked(gtx) && loadedOK(data) {
 		p.form.openAdd(data, snap, PendingDevice{})
 	}
 	if p.copyID.Clicked(gtx) || p.big.copy.Clicked(gtx) {
@@ -317,7 +317,7 @@ func (p *devicesPage) layout(gtx C, u *UI, snap Snapshot) D {
 	for _, r := range snap.PendingDevices {
 		w := p.reqW(r.DeviceID)
 		r := r
-		if w.accept.Clicked(gtx) {
+		if w.accept.Clicked(gtx) && loadedOK(data) {
 			p.form.openAdd(data, snap, r)
 		}
 		if w.ignore.Clicked(gtx) {
@@ -385,13 +385,13 @@ func (p *devicesPage) layout(gtx C, u *UI, snap Snapshot) D {
 	sections := []layout.Widget{
 		func(gtx C) D {
 			return header(th, gtx, "Devices", sub,
-				layout.Rigid(func(gtx C) D { return button(th, gtx, &p.add, btnPrimary, "Add device", snap.Running || u.a.demo) }))
+				layout.Rigid(func(gtx C) D { return button(th, gtx, &p.add, btnPrimary, "Add device", loadedOK(data) && (snap.Running || u.a.demo)) }))
 		},
 		func(gtx C) D { return p.statusLine(gtx, th, loadErr) },
 	}
 	for _, r := range snap.PendingDevices {
 		r := r
-		sections = append(sections, func(gtx C) D { return p.requestCard(gtx, th, r) })
+		sections = append(sections, func(gtx C) D { return p.requestCard(gtx, th, r, loadedOK(data)) })
 	}
 	// With no other device yet, connecting one is the point of the page:
 	// this PC's ID and the steps come first. Otherwise the devices do.
@@ -470,7 +470,7 @@ func (p *devicesPage) statusLine(gtx C, th *material.Theme, loadErr string) D {
 
 // --- requests ---
 
-func (p *devicesPage) requestCard(gtx C, th *material.Theme, r PendingDevice) D {
+func (p *devicesPage) requestCard(gtx C, th *material.Theme, r PendingDevice, ready bool) D {
 	w := p.reqW(r.DeviceID)
 	busy := p.isBusy(r.DeviceID)
 	return layout.Inset{Bottom: 12}.Layout(gtx, func(gtx C) D {
@@ -490,7 +490,7 @@ func (p *devicesPage) requestCard(gtx C, th *material.Theme, r PendingDevice) D 
 					)
 				}),
 				layout.Rigid(layout.Spacer{Width: 12}.Layout),
-				layout.Rigid(func(gtx C) D { return button(th, gtx, &w.accept, btnPrimary, "Accept…", !busy) }),
+				layout.Rigid(func(gtx C) D { return button(th, gtx, &w.accept, btnPrimary, "Accept…", !busy && ready) }),
 				layout.Rigid(layout.Spacer{Width: 6}.Layout),
 				layout.Rigid(func(gtx C) D { return button(th, gtx, &w.ignore, btnGhost, "Ignore", !busy) }),
 				layout.Rigid(layout.Spacer{Width: 6}.Layout),

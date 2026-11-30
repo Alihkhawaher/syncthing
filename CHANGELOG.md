@@ -7,6 +7,19 @@ file; a release can't be made without one (`release-fork.ps1` refuses).
 
 Upstream Syncthing's own changes are in its release notes: https://github.com/syncthing/syncthing/releases
 
+## Unreleased
+
+### Syncthing Tray
+
+- **Devices page**: this PC's device ID with Copy, a QR code for the phone app and a large view for
+  reading it out; "How to connect a device" in three steps; Add device with the ID checked as you type
+  (Syncthing's check letters: says which group is wrong), devices found on this network to pick from,
+  folders to share and advanced options (addresses, introducer, auto-accept, compression, speed limits,
+  untrusted); requests from devices that want to connect, with Accept, Ignore and Dismiss, counted on the
+  sidebar and notified once (within the daily notification budget); each device's connection (LAN,
+  internet or relay), address, version, last seen, speeds, progress and shared folders, with Edit,
+  Pause/Resume and Remove (which explains that no files are deleted); ignored devices with Un-ignore.
+
 ## v2.1.7-win.1 (2026-11-30)
 
 The first release of the fork, on Syncthing v2.1.7.

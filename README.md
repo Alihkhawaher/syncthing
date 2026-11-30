@@ -28,6 +28,7 @@ Syncthing, shows its state in the notification area, and has a window with:
 
 | | |
 |---|---|
+| ![Devices](tray/docs/screenshots/devices.png) | **Devices**: connect a PC or phone in three plain steps (this PC's ID with a QR code, paste or pick the other device, accept its request), see how each device is connected, and edit, pause or remove it; nothing is deleted. |
 | ![Conflicts](tray/docs/screenshots/conflicts.png) | **Conflicts**: every conflict copy with both versions side by side, a line-by-line comparison, and one-click fixes for one file or a selection. |
 | ![Activity](tray/docs/screenshots/activity.png) | **Activity**: what changed recently, on this PC and on your other devices, as a table with filters; problems are marked with their reason. |
 | ![Settings](tray/docs/screenshots/settings.png) | **Settings**: start with Windows, run or attach to Syncthing, notification limits (at most one a day by default), and the engine's options. |
