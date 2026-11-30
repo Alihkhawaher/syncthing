@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"gioui.org/gpu/headless"
+	"gioui.org/io/input"
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/unit"
@@ -66,6 +67,7 @@ func renderDemoPage(t *testing.T, pg page) *image.RGBA {
 	u.page = pg
 
 	var ops op.Ops
+	var router input.Router // without an input source every widget is drawn disabled
 	for i := 0; i < 8; i++ {
 		ops.Reset()
 		gtx := layout.Context{
@@ -73,6 +75,7 @@ func renderDemoPage(t *testing.T, pg page) *image.RGBA {
 			Metric:      unit.Metric{PxPerDp: scale, PxPerSp: scale},
 			Constraints: layout.Exact(size),
 			Now:         time.Now(),
+			Source:      router.Source(),
 		}
 		u.layout(gtx)
 		if err := w.Frame(&ops); err != nil {

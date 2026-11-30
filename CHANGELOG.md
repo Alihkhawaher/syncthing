@@ -7,7 +7,7 @@ file; a release can't be made without one (`release-fork.ps1` refuses).
 
 Upstream Syncthing's own changes are in its release notes: https://github.com/syncthing/syncthing/releases
 
-## Unreleased
+## v2.1.7-win.2 (2026-12-01)
 
 ### Syncthing Tray
 
