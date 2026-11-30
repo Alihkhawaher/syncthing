@@ -63,6 +63,11 @@ func (m metricsDB) account(folder, op string) func() {
 	}
 }
 
+func (m metricsDB) AllLocalConflictFiles(folder string) (iter.Seq[FileMetadata], func() error) {
+	defer m.account(folder, "AllLocalConflictFiles")()
+	return m.DB.AllLocalConflictFiles(folder)
+}
+
 func (m metricsDB) AllLocalFilesWithBlocksHash(folder string, h []byte) (iter.Seq[FileMetadata], func() error) {
 	defer m.account(folder, "AllLocalFilesWithBlocksHash")()
 	return m.DB.AllLocalFilesWithBlocksHash(folder, h)

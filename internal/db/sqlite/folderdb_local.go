@@ -101,6 +101,15 @@ func (s *folderDB) AllLocalFilesWithBlocksHash(h []byte) (iter.Seq[db.FileMetada
 	`).Queryx(h))
 }
 
+func (s *folderDB) AllLocalConflictFiles() (iter.Seq[db.FileMetadata], func() error) {
+	return iterStructs[db.FileMetadata](s.stmt(`
+		SELECT f.sequence, n.name, f.type, f.modified as modnanos, f.size, f.deleted, f.local_flags as localflags FROM files f
+		INNER JOIN file_names n ON f.name_idx = n.idx
+		WHERE f.device_idx = {{.LocalDeviceIdx}} AND f.deleted = 0 AND n.name LIKE '%.sync-conflict-%'
+		ORDER BY n.name
+	`).Queryx())
+}
+
 func (s *folderDB) AllLocalBlocksWithHash(hash []byte) (iter.Seq[db.BlockMapEntry], func() error) {
 	// We involve the files table in this select because deletion of blocks
 	// & blocklists is deferred (garbage collected) while the files list is

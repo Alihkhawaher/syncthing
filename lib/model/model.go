@@ -113,6 +113,8 @@ type Model interface {
 
 	CurrentFolderFile(folder string, file string) (protocol.FileInfo, bool, error)
 	CurrentGlobalFile(folder string, file string) (protocol.FileInfo, bool, error)
+	// ConflictFiles lists the folder's sync-conflict copies from the index.
+	ConflictFiles(folder string) ([]db.FileMetadata, error)
 	Availability(folder string, file protocol.FileInfo, block protocol.BlockInfo) ([]Availability, error)
 
 	Completion(device protocol.DeviceID, folder string) (FolderCompletion, error)
@@ -2164,6 +2166,15 @@ func (m *model) CurrentFolderFile(folder string, file string) (protocol.FileInfo
 
 func (m *model) CurrentGlobalFile(folder string, file string) (protocol.FileInfo, bool, error) {
 	return m.sdb.GetGlobalFile(folder, file)
+}
+
+func (m *model) ConflictFiles(folder string) ([]db.FileMetadata, error) {
+	var out []db.FileMetadata
+	it, errFn := m.sdb.AllLocalConflictFiles(folder)
+	for fm := range it {
+		out = append(out, fm)
+	}
+	return out, errFn()
 }
 
 // Connection returns if we are connected to the given device.

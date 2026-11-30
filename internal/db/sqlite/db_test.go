@@ -1006,6 +1006,46 @@ func TestConcurrentUpdateSelect(t *testing.T) {
 	}
 }
 
+func TestAllLocalConflictFiles(t *testing.T) {
+	t.Parallel()
+
+	sdb, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := sdb.Close(); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	gone := genFile("dir/gone.sync-conflict-20261130-100000-BBBBBBB.txt", 1, 4)
+	gone.SetDeleted(protocol.LocalDeviceID.Short())
+	local := []protocol.FileInfo{
+		genFile("notes.txt", 1, 1),
+		genFile("notes.sync-conflict-20261130-150405-AAAAAAA.txt", 1, 2),
+		genFile("dir/sync-conflict-like-but-not.txt", 1, 3),
+		gone,
+	}
+	if err := sdb.Update(folderID, protocol.LocalDeviceID, local); err != nil {
+		t.Fatal(err)
+	}
+	// A conflict copy that only another device has is not ours to show.
+	remote := []protocol.FileInfo{genFile("remote.sync-conflict-20261130-150405-AAAAAAA.txt", 1, 1)}
+	if err := sdb.Update(folderID, protocol.DeviceID{42}, remote); err != nil {
+		t.Fatal(err)
+	}
+
+	vals := mustCollect[db.FileMetadata](t)(sdb.AllLocalConflictFiles(folderID))
+	if len(vals) != 1 || vals[0].Name != "notes.sync-conflict-20261130-150405-AAAAAAA.txt" {
+		t.Fatalf("got %v, want only the existing local conflict copy", vals)
+	}
+
+	if vals := mustCollect[db.FileMetadata](t)(sdb.AllLocalConflictFiles("no-such-folder")); len(vals) != 0 {
+		t.Fatalf("unknown folder: got %v", vals)
+	}
+}
+
 func TestAllForBlocksHash(t *testing.T) {
 	t.Parallel()
 

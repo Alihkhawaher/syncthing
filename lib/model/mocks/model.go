@@ -89,6 +89,19 @@ type Model struct {
 		result1 model.FolderCompletion
 		result2 error
 	}
+	ConflictFilesStub        func(string) ([]db.FileMetadata, error)
+	conflictFilesMutex       sync.RWMutex
+	conflictFilesArgsForCall []struct {
+		arg1 string
+	}
+	conflictFilesReturns struct {
+		result1 []db.FileMetadata
+		result2 error
+	}
+	conflictFilesReturnsOnCall map[int]struct {
+		result1 []db.FileMetadata
+		result2 error
+	}
 	ConnectedToStub        func(protocol.DeviceID) bool
 	connectedToMutex       sync.RWMutex
 	connectedToArgsForCall []struct {
@@ -100,15 +113,15 @@ type Model struct {
 	connectedToReturnsOnCall map[int]struct {
 		result1 bool
 	}
-	ConnectionStatsStub        func() map[string]interface{}
+	ConnectionStatsStub        func() map[string]any
 	connectionStatsMutex       sync.RWMutex
 	connectionStatsArgsForCall []struct {
 	}
 	connectionStatsReturns struct {
-		result1 map[string]interface{}
+		result1 map[string]any
 	}
 	connectionStatsReturnsOnCall map[int]struct {
-		result1 map[string]interface{}
+		result1 map[string]any
 	}
 	CurrentFolderFileStub        func(string, string) (protocol.FileInfo, bool, error)
 	currentFolderFileMutex       sync.RWMutex
@@ -1031,6 +1044,70 @@ func (fake *Model) CompletionReturnsOnCall(i int, result1 model.FolderCompletion
 	}{result1, result2}
 }
 
+func (fake *Model) ConflictFiles(arg1 string) ([]db.FileMetadata, error) {
+	fake.conflictFilesMutex.Lock()
+	ret, specificReturn := fake.conflictFilesReturnsOnCall[len(fake.conflictFilesArgsForCall)]
+	fake.conflictFilesArgsForCall = append(fake.conflictFilesArgsForCall, struct {
+		arg1 string
+	}{arg1})
+	stub := fake.ConflictFilesStub
+	fakeReturns := fake.conflictFilesReturns
+	fake.recordInvocation("ConflictFiles", []interface{}{arg1})
+	fake.conflictFilesMutex.Unlock()
+	if stub != nil {
+		return stub(arg1)
+	}
+	if specificReturn {
+		return ret.result1, ret.result2
+	}
+	return fakeReturns.result1, fakeReturns.result2
+}
+
+func (fake *Model) ConflictFilesCallCount() int {
+	fake.conflictFilesMutex.RLock()
+	defer fake.conflictFilesMutex.RUnlock()
+	return len(fake.conflictFilesArgsForCall)
+}
+
+func (fake *Model) ConflictFilesCalls(stub func(string) ([]db.FileMetadata, error)) {
+	fake.conflictFilesMutex.Lock()
+	defer fake.conflictFilesMutex.Unlock()
+	fake.ConflictFilesStub = stub
+}
+
+func (fake *Model) ConflictFilesArgsForCall(i int) string {
+	fake.conflictFilesMutex.RLock()
+	defer fake.conflictFilesMutex.RUnlock()
+	argsForCall := fake.conflictFilesArgsForCall[i]
+	return argsForCall.arg1
+}
+
+func (fake *Model) ConflictFilesReturns(result1 []db.FileMetadata, result2 error) {
+	fake.conflictFilesMutex.Lock()
+	defer fake.conflictFilesMutex.Unlock()
+	fake.ConflictFilesStub = nil
+	fake.conflictFilesReturns = struct {
+		result1 []db.FileMetadata
+		result2 error
+	}{result1, result2}
+}
+
+func (fake *Model) ConflictFilesReturnsOnCall(i int, result1 []db.FileMetadata, result2 error) {
+	fake.conflictFilesMutex.Lock()
+	defer fake.conflictFilesMutex.Unlock()
+	fake.ConflictFilesStub = nil
+	if fake.conflictFilesReturnsOnCall == nil {
+		fake.conflictFilesReturnsOnCall = make(map[int]struct {
+			result1 []db.FileMetadata
+			result2 error
+		})
+	}
+	fake.conflictFilesReturnsOnCall[i] = struct {
+		result1 []db.FileMetadata
+		result2 error
+	}{result1, result2}
+}
+
 func (fake *Model) ConnectedTo(arg1 protocol.DeviceID) bool {
 	fake.connectedToMutex.Lock()
 	ret, specificReturn := fake.connectedToReturnsOnCall[len(fake.connectedToArgsForCall)]
@@ -1092,7 +1169,7 @@ func (fake *Model) ConnectedToReturnsOnCall(i int, result1 bool) {
 	}{result1}
 }
 
-func (fake *Model) ConnectionStats() map[string]interface{} {
+func (fake *Model) ConnectionStats() map[string]any {
 	fake.connectionStatsMutex.Lock()
 	ret, specificReturn := fake.connectionStatsReturnsOnCall[len(fake.connectionStatsArgsForCall)]
 	fake.connectionStatsArgsForCall = append(fake.connectionStatsArgsForCall, struct {
@@ -1116,32 +1193,32 @@ func (fake *Model) ConnectionStatsCallCount() int {
 	return len(fake.connectionStatsArgsForCall)
 }
 
-func (fake *Model) ConnectionStatsCalls(stub func() map[string]interface{}) {
+func (fake *Model) ConnectionStatsCalls(stub func() map[string]any) {
 	fake.connectionStatsMutex.Lock()
 	defer fake.connectionStatsMutex.Unlock()
 	fake.ConnectionStatsStub = stub
 }
 
-func (fake *Model) ConnectionStatsReturns(result1 map[string]interface{}) {
+func (fake *Model) ConnectionStatsReturns(result1 map[string]any) {
 	fake.connectionStatsMutex.Lock()
 	defer fake.connectionStatsMutex.Unlock()
 	fake.ConnectionStatsStub = nil
 	fake.connectionStatsReturns = struct {
-		result1 map[string]interface{}
+		result1 map[string]any
 	}{result1}
 }
 
-func (fake *Model) ConnectionStatsReturnsOnCall(i int, result1 map[string]interface{}) {
+func (fake *Model) ConnectionStatsReturnsOnCall(i int, result1 map[string]any) {
 	fake.connectionStatsMutex.Lock()
 	defer fake.connectionStatsMutex.Unlock()
 	fake.ConnectionStatsStub = nil
 	if fake.connectionStatsReturnsOnCall == nil {
 		fake.connectionStatsReturnsOnCall = make(map[int]struct {
-			result1 map[string]interface{}
+			result1 map[string]any
 		})
 	}
 	fake.connectionStatsReturnsOnCall[i] = struct {
-		result1 map[string]interface{}
+		result1 map[string]any
 	}{result1}
 }
 
