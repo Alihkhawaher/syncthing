@@ -176,7 +176,7 @@ func (p *conflictsPage) layout(gtx C, u *UI, snap Snapshot) D {
 			}
 			col := cAccent
 			if statErr {
-				col = cRed
+				col = cRedText
 			}
 			return layout.Inset{Top: 10}.Layout(gtx, lbl(th, 13, status, col).Layout)
 		}),

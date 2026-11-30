@@ -22,7 +22,7 @@ func TestApplyPalette(t *testing.T) {
 		}
 	}
 	all := func() []color.NRGBA {
-		return []color.NRGBA{cBg, cSidebar, cCard, cCardHi, cHover, cBorder, cText, cMuted, cFaint, cAccent,
+		return []color.NRGBA{cBg, cSidebar, cCard, cCardHi, cNavHover, cHover, cBorder, cText, cMuted, cFaint, cAccent,
 			cOnAccent, cGreen, cBlue, cSky, cAmber, cOnAmber, cRed, cRedText, cGreenText, cSlate, cAddBg, cDelBg, cScrim}
 	}
 	applyPalette(darkPalette)
@@ -46,9 +46,12 @@ func TestApplyPalette(t *testing.T) {
 	}
 }
 
-// Text stays readable in both themes (WCAG contrast ratios).
+// Text stays readable in both themes (WCAG contrast ratios), checked on the
+// pairs the pages actually draw, after applyPalette.
 func TestPaletteContrast(t *testing.T) {
+	defer applyPalette(darkPalette)
 	for _, p := range []palette{darkPalette, lightPalette} {
+		applyPalette(p)
 		check := func(name string, fg, bg color.NRGBA, min float64) {
 			t.Helper()
 			if r := contrast(fg, bg); r < min {
@@ -65,16 +68,28 @@ func TestPaletteContrast(t *testing.T) {
 		check("faint on card", p.Faint, p.Card, 3)
 		check("text on accent", p.OnAccent, p.Accent, 4.5)
 		check("badge text on amber", p.OnAmber, p.Amber, 4.5)
-		check("error text on card", p.RedText, p.Card, 4.5)
-		check("removed line", p.RedText, tint(p.Red, p.Card, 0.14), 4.5)
-		check("added line", p.GreenText, tint(p.Green, p.Card, 0.14), 4.5)
-		if p.Light {
-			// The deeper hues are there so that status text reads on white.
-			for name, c := range map[string]color.NRGBA{"green": p.Green, "blue": p.Blue, "sky": p.Sky,
-				"amber": p.Amber, "red": p.Red, "slate": p.Slate, "accent": p.Accent, "faint": p.Faint} {
-				check(name+" on card", c, p.Card, 4.5)
-			}
+		check("error text on card", cRedText, cCard, 4.5)
+		check("error status line on the page", cRedText, cBg, 4.5)
+		check("removed line", cRedText, cDelBg, 4.5)
+		check("added line", cGreenText, cAddBg, 4.5)
+		check("danger button", cRedText, dangerBg(), 4.5)
+		if !p.Light {
+			continue // the dark theme's hue text on tints predates the themes (blue pill 3.8)
 		}
+		// The deeper hues are there so that status text reads on white, and
+		// hueText deepens them further where they sit on a tint or on grey.
+		hues := map[string]color.NRGBA{"green": cGreen, "blue": cBlue, "sky": cSky, "amber": cAmber,
+			"red": cRed, "slate": cSlate, "accent": cAccent, "faint": cFaint}
+		for name, c := range hues {
+			check(name+" on card", c, cCard, 4.5)
+			check(name+" pill", hueText(c), tint(c, cCard, 0.16), 4.5)             // pill()
+			check(name+" in a row tooltip", hueText(c), cSidebar, 4.5)             // rowTooltip()
+			check("count on the "+name+" chip", cMuted, tint(c, cCard, 0.22), 4.5) // Activity filters
+		}
+		check("problems count on its chip", hueText(cRedText), tint(cRed, cCard, 0.22), 4.5)
+		// The selected sidebar entry and the one under the mouse stand out.
+		check("selected sidebar entry", cCardHi, cSidebar, 1.15)
+		check("sidebar hover", cNavHover, cSidebar, 1.08)
 	}
 }
 
@@ -178,6 +193,22 @@ func TestSyncTheme(t *testing.T) {
 	if a.Settings().Theme != themeLight {
 		t.Errorf("setting is %q", a.Settings().Theme)
 	}
+
+	// The theme and Settings' Save each keep the other's values.
+	s := a.Settings()
+	s.NotifyEveryHours = 5
+	_ = a.SetSettings(s) // what Save does: the stored settings plus the page's fields
+	_ = a.SetTheme("dark")
+	if got := a.Settings(); got.Theme != themeDark || got.NotifyEveryHours != 5 {
+		t.Errorf("after SetTheme: theme %q, hours %v", got.Theme, got.NotifyEveryHours)
+	}
+	s = a.Settings()
+	s.NotifyErrors = false
+	_ = a.SetSettings(s)
+	if got := a.Settings(); got.Theme != themeDark || got.NotifyErrors {
+		t.Errorf("after Save: theme %q, notifyErrors %v", got.Theme, got.NotifyErrors)
+	}
+	_ = a.SetTheme("light")
 	_ = a.SetTheme("system")
 	systemLight.Store(true)
 	u.syncTheme()

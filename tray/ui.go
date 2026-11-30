@@ -170,10 +170,12 @@ func (u *UI) loop(w *app.Window) {
 			return
 		case app.Win32ViewEvent:
 			if e.HWND != 0 {
+				// Windows' app mode now, in case the watcher missed a change
+				// or could not start.
+				systemLight.Store(readSystemLight())
 				u.syncTheme()
 				u.hwnd.Store(e.HWND)
-				light, caption := paletteLight, cSidebar
-				go styleNativeWindow(e.HWND, light, caption) // early, before it is shown; again after the first frame
+				go styleNativeWindow(e.HWND) // as soon as the window exists; again after the first frame
 			}
 		case app.FrameEvent:
 			gtx := app.NewContext(&ops, e)
@@ -185,14 +187,18 @@ func (u *UI) loop(w *app.Window) {
 				// styleNativeWindow). If the view event never arrived, find
 				// the window by process.
 				styled = true
-				h, light, caption := u.hwnd.Load(), paletteLight, cSidebar
+				h := u.hwnd.Load()
 				go func() {
 					if h == 0 {
 						h = ownVisibleWindow()
-						u.hwnd.CompareAndSwap(0, h) // for later theme changes
+						u.mu.Lock()
+						if u.win == w { // not closed meanwhile
+							u.hwnd.CompareAndSwap(0, h) // for later theme changes
+						}
+						u.mu.Unlock()
 					}
 					if h != 0 {
-						styleNativeWindow(h, light, caption)
+						styleNativeWindow(h)
 					}
 				}()
 			}
@@ -358,7 +364,7 @@ func (u *UI) themeQuickToggle(gtx C) D {
 	return u.themeToggle.Layout(gtx, func(gtx C) D {
 		bg := cSidebar
 		if u.themeToggle.Hovered() {
-			bg = tint(cCardHi, cSidebar, 0.6)
+			bg = cNavHover
 		}
 		return boxFull(gtx, bg, 8, 0, func(gtx C) D {
 			return layout.Inset{Left: 12, Right: 10, Top: 7, Bottom: 7}.Layout(gtx, func(gtx C) D {

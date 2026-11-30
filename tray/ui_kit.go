@@ -34,6 +34,7 @@ var (
 	cSidebar   color.NRGBA // the sidebar, and the title bar on Windows 11
 	cCard      color.NRGBA // cards, rows, dialogs
 	cCardHi    color.NRGBA // the selected row or page, ghost buttons
+	cNavHover  color.NRGBA // a sidebar entry under the mouse
 	cHover     color.NRGBA // a row under the mouse (between cCard and cCardHi)
 	cBorder    color.NRGBA // lines, empty progress bars, switch tracks
 	cText      color.NRGBA // main text
@@ -58,7 +59,7 @@ var (
 // palette is one theme's values for the colours above.
 type palette struct {
 	Light                                                     bool
-	Bg, Sidebar, Card, CardHi, Hover, Border                  color.NRGBA
+	Bg, Sidebar, Card, CardHi, NavHover, Hover, Border        color.NRGBA
 	Text, Muted, Faint, Accent, OnAccent                      color.NRGBA
 	Green, Blue, Sky, Amber, OnAmber, Red, RedText, GreenText color.NRGBA
 	Slate, Scrim                                              color.NRGBA
@@ -70,6 +71,7 @@ var darkPalette = palette{
 	Sidebar:   rgb(0x091017),
 	Card:      rgb(0x141C25),
 	CardHi:    rgb(0x1A2430),
+	NavHover:  rgb(0x131C26), // tint(CardHi, Sidebar, 0.6), as before themes
 	Hover:     rgb(0x172029),
 	Border:    rgb(0x22303F),
 	Text:      rgb(0xE6EDF3),
@@ -91,13 +93,16 @@ var darkPalette = palette{
 
 // lightPalette: the same calm layout on white cards over a cool grey page.
 // The hues are the dark theme's, one or two steps deeper so that text in
-// them reads on white (at least 4.5:1, checked in theme_test.go).
+// them reads on white cards (at least 4.5:1). On tinted or grey backgrounds
+// (pills, tooltips, chips) hue text goes through hueText, which deepens it
+// further. theme_test.go checks these pairs.
 var lightPalette = palette{
 	Light:     true,
 	Bg:        rgb(0xF2F4F7),
 	Sidebar:   rgb(0xE8ECF1),
 	Card:      rgb(0xFFFFFF),
-	CardHi:    rgb(0xDDE4EC),
+	CardHi:    rgb(0xD3DBE5),
+	NavHover:  rgb(0xDCE2EA),
 	Hover:     rgb(0xEEF2F6),
 	Border:    rgb(0xD3DAE3),
 	Text:      rgb(0x16202B),
@@ -125,7 +130,7 @@ func init() { applyPalette(darkPalette) }
 // applyPalette makes p the window's colours. Call it on the window's
 // goroutine only (or before the window exists).
 func applyPalette(p palette) {
-	cBg, cSidebar, cCard, cCardHi, cHover, cBorder = p.Bg, p.Sidebar, p.Card, p.CardHi, p.Hover, p.Border
+	cBg, cSidebar, cCard, cCardHi, cNavHover, cHover, cBorder = p.Bg, p.Sidebar, p.Card, p.CardHi, p.NavHover, p.Hover, p.Border
 	cText, cMuted, cFaint, cAccent, cOnAccent = p.Text, p.Muted, p.Faint, p.Accent, p.OnAccent
 	cGreen, cBlue, cSky, cAmber, cOnAmber = p.Green, p.Blue, p.Sky, p.Amber, p.OnAmber
 	cRed, cRedText, cGreenText, cSlate, cScrim = p.Red, p.RedText, p.GreenText, p.Slate, p.Scrim
@@ -137,6 +142,25 @@ func applyPalette(p palette) {
 		cDelBg = tint(cRed, cCard, 0.09)
 	}
 	paletteLight = p.Light
+}
+
+// hueText is a status hue for text on a tinted or grey background (a pill,
+// a tooltip, a selected chip). In the light theme the hue is mixed 30%
+// towards the text colour, so that it still reads at 4.5:1 there; the dark
+// theme uses the hue as it is.
+func hueText(c color.NRGBA) color.NRGBA {
+	if paletteLight {
+		return tint(c, cText, 0.7)
+	}
+	return c
+}
+
+// dangerBg is the background of a danger button.
+func dangerBg() color.NRGBA {
+	if paletteLight {
+		return tint(cRed, cBg, 0.12)
+	}
+	return tint(cRed, cBg, 0.2)
 }
 
 // setThemePalette points a material theme at the current palette.
@@ -237,7 +261,7 @@ func pill(th *material.Theme, gtx C, col color.NRGBA, txt string) D {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
 				layout.Rigid(func(gtx C) D { return dot(gtx, col, 7) }),
 				layout.Rigid(layout.Spacer{Width: 6}.Layout),
-				layout.Rigid(func(gtx C) D { return bold(lbl(th, 12, txt, col)).Layout(gtx) }),
+				layout.Rigid(func(gtx C) D { return bold(lbl(th, 12, txt, hueText(col))).Layout(gtx) }),
 			)
 		})
 	})
@@ -277,7 +301,7 @@ func button(th *material.Theme, gtx C, clk *widget.Clickable, kind btnKind, txt 
 	case btnGhost:
 		b.Background, b.Color = cCardHi, cText
 	case btnDanger:
-		b.Background, b.Color = tint(cRed, cBg, 0.2), cRedText
+		b.Background, b.Color = dangerBg(), cRedText
 	case btnSubtle:
 		b.Background, b.Color = color.NRGBA{}, cMuted
 	}
@@ -298,7 +322,7 @@ func navItem(th *material.Theme, gtx C, clk *widget.Clickable, txt string, activ
 		if active {
 			bg = cCardHi
 		} else if clk.Hovered() {
-			bg = tint(cCardHi, cSidebar, 0.6)
+			bg = cNavHover
 		}
 		return boxFull(gtx, bg, 8, 0, func(gtx C) D {
 			return layout.Inset{Left: 12, Right: 10, Top: 9, Bottom: 9}.Layout(gtx, func(gtx C) D {

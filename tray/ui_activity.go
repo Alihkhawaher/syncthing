@@ -310,8 +310,14 @@ func (p *activityPage) filterBar(gtx C, u *UI, counts [4]int) D {
 							layout.Rigid(layout.Spacer{Width: 8}.Layout),
 							layout.Rigid(func(gtx C) D {
 								c := cFaint
+								if active {
+									c = cMuted // on the chip's tint
+								}
 								if i == int(filterProblems) && counts[i] > 0 {
 									c = cRed
+									if active {
+										c = hueText(cRedText)
+									}
 								}
 								return bold(lbl(th, 12, fmt.Sprint(counts[i]), c)).Layout(gtx)
 							}),
@@ -490,18 +496,22 @@ func rowTooltip(gtx C, th *material.Theme, row image.Point, status string, col c
 	tgtx := gtx
 	tgtx.Constraints.Min = image.Point{}
 	tgtx.Constraints.Max.X = row.X - 2*gtx.Dp(rowPadX)
-	box(tgtx, cSidebar, 6, 8, func(gtx C) D {
-		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			layout.Rigid(lbl(th, cellText, full, cText).Layout),
-			layout.Rigid(layout.Spacer{Height: 3}.Layout),
-			layout.Rigid(lbl(th, 11, status+"  ·  click to show in Explorer", col).Layout),
-			layout.Rigid(func(gtx C) D {
-				if errText == "" {
-					return D{}
-				}
-				return lbl(th, 11, errText, cRedText).Layout(gtx)
-			}),
-		)
+	// A 1px border, so that the box stands out from the rows under it in
+	// the light theme too.
+	box(tgtx, cBorder, 7, 1, func(gtx C) D {
+		return box(gtx, cSidebar, 6, 8, func(gtx C) D {
+			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+				layout.Rigid(lbl(th, cellText, full, cText).Layout),
+				layout.Rigid(layout.Spacer{Height: 3}.Layout),
+				layout.Rigid(lbl(th, 11, status+"  ·  click to show in Explorer", hueText(col)).Layout),
+				layout.Rigid(func(gtx C) D {
+					if errText == "" {
+						return D{}
+					}
+					return lbl(th, 11, errText, cRedText).Layout(gtx)
+				}),
+			)
+		})
 	})
 	call := macro.Stop()
 	m := op.Record(gtx.Ops)

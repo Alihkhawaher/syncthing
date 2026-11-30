@@ -2,8 +2,8 @@ package main
 
 import (
 	"os"
-	"strconv"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -24,7 +24,7 @@ type settingsPage struct {
 	startSyncthing                               widget.Bool
 
 	exePath, homePath, env, notifyHours widget.Editor
-	list                   widget.List
+	list                                widget.List
 
 	save, restart, web, logs, stlog widget.Clickable
 	theme                           [3]widget.Clickable // System, Light, Dark
@@ -221,7 +221,7 @@ func (p *settingsPage) layout(gtx C, u *UI, snap Snapshot) D {
 			}
 			col := cAccent
 			if isErr {
-				col = cRed
+				col = cRedText
 			}
 			return layout.Inset{Top: 12}.Layout(gtx, lbl(th, 13, msg, col).Layout)
 		},

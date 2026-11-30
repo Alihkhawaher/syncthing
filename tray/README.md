@@ -175,7 +175,9 @@ No C compiler needed.
 `sttray-demo.exe --demo --show=<page> --theme=dark`, then
 `tools\screenshot.ps1 -Out docs\screenshots\<page>.png -Class sttray-demo.exe`. The page shots are in
 the dark theme; `overview-light.png` is `--show=overview --theme=light`. Wait until the window has its
-full size (a few seconds) before capturing. The icon sheet:
+full size (a few seconds) before capturing. The window is found by its exe name, so when another
+demo copy may be open (several builds at once), give yours a name of its own (`sttray-shot-<task>.exe`
+and `-Class` to match), or the capture can be of the other window. The icon sheet:
 `STTRAY_ICONS_OUT=docs\screenshots\icons.png go test -run IconSheet .`
 
 ## How it stays light

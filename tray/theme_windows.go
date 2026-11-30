@@ -76,6 +76,10 @@ func watchSystemTheme(changed func()) {
 				return
 			}
 			defer k.Close()
+			if light := readSystemLight(); light != systemLight.Load() { // changed since start-up
+				systemLight.Store(light)
+				changed()
+			}
 			for {
 				// Synchronous: returns when a value under the key is set.
 				if err := windows.RegNotifyChangeKeyValue(windows.Handle(k), false, windows.REG_NOTIFY_CHANGE_LAST_SET, 0, false); err != nil {
@@ -120,7 +124,8 @@ func (u *UI) syncTheme() {
 		applyPalette(darkPalette)
 	}
 	setThemePalette(u.th)
+	setTitleBarTheme(light, cSidebar)
 	if h := u.hwnd.Load(); h != 0 {
-		go styleNativeWindow(h, light, cSidebar) // never on the event loop: see styleNativeWindow
+		go styleNativeWindow(h) // never on the event loop: see styleNativeWindow
 	}
 }
