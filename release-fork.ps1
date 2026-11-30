@@ -87,8 +87,11 @@ Install
      adds Syncthing Tray to your start-up list (no admin rights) and starts it.
      If SyncTrayzor is running, it is closed and its start-up is turned off.
 
+Easier: SyncthingTray-Setup-<version>.exe from the same release page does all of this in a window.
+
 Update: extract the new zip over the old one and run  sttray.exe install  again.
-Remove: bin\sttray.exe uninstall   (--purge also removes this PC's settings and logs)
+Remove: Settings > Apps > Syncthing Tray > Uninstall, or  bin\sttray.exe uninstall
+        (--purge also removes this PC's settings and logs)
 
 Syncthing's own configuration and database (%LOCALAPPDATA%\Syncthing) are never touched.
 The programs are not code-signed: Windows SmartScreen may ask once ("More info", "Run anyway").
@@ -97,8 +100,22 @@ What changed: CHANGELOG.md
 
 $zip = Join-Path $out "syncthing-tray-$Version-windows-amd64.zip"
 Compress-Archive -Path (Join-Path $out '*') -DestinationPath $zip -CompressionLevel Optimal
+
+# The setup program: the same two programs inside, in a zip the setup build embeds.
+Write-Host "Building the setup program ..."
+$setup = Join-Path $out "SyncthingTray-Setup-$Version.exe"
+$payload = Join-Path $PSScriptRoot 'tray\setup_payload.zip'
+Compress-Archive -Path (Join-Path $out 'sttray.exe'), (Join-Path $out 'syncthing.exe') -DestinationPath $payload -Force
+try {
+    Invoke-Checked 'setup build' {
+        go build -C tray -tags setup -trimpath -ldflags "-H windowsgui -s -w -X main.version=$Version" -o $setup .
+    } | Out-Null
+} finally {
+    Remove-Item $payload -ErrorAction SilentlyContinue
+}
+
 $sums = Join-Path $out 'sha256sums.txt'
-Get-ChildItem $out -File | Where-Object Name -in 'syncthing.exe', 'sttray.exe', (Split-Path $zip -Leaf) |
+Get-ChildItem $out -File | Where-Object Name -in 'syncthing.exe', 'sttray.exe', (Split-Path $zip -Leaf), (Split-Path $setup -Leaf) |
     ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name } |
     Set-Content $sums -Encoding ascii
 
@@ -107,9 +124,12 @@ $section
 
 ---
 
-**Download** ``syncthing-tray-$Version-windows-amd64.zip`` (Windows 10 1709 or later, 64-bit), extract it
-into the folder that should hold the programs and settings, and run ``sttray.exe install``. To update,
-extract the new zip over the old one and run ``sttray.exe install`` again. Details:
+**Install or update:** download ``SyncthingTray-Setup-$Version.exe`` (Windows 10 1709 or later, 64-bit) and
+run it: choose the folder and the icons, then Install. No admin rights needed; it updates an existing
+install in place and keeps its settings. Uninstall from Settings > Apps.
+
+Or the zip, ``syncthing-tray-$Version-windows-amd64.zip``: extract it into the folder that should hold the
+programs and settings and run ``sttray.exe install``. Details:
 [tray/README.md](https://github.com/Alihkhawaher/syncthing/blob/$Version/tray/README.md#install-and-uninstall).
 
 Built from ``$($head.Substring(0, 10))`` on Syncthing $($Version -replace '-win\.\d+$', ''). Checksums: ``sha256sums.txt``.
@@ -127,7 +147,7 @@ if ($DryRun) {
 Invoke-Checked 'git tag' { git tag -a $Version -m "Syncthing fork $Version" } | Out-Null
 Invoke-Checked 'git push tag' { git push -q origin $Version } | Out-Null
 Invoke-Checked 'gh release create' {
-    & $gh release create $Version $zip $sums --repo Alihkhawaher/syncthing --verify-tag --latest `
+    & $gh release create $Version $setup $zip $sums --repo Alihkhawaher/syncthing --verify-tag --latest `
         --title "$Version" --notes-file $notesFile
 } | Out-Null
 Write-Host "Published: https://github.com/Alihkhawaher/syncthing/releases/tag/$Version"

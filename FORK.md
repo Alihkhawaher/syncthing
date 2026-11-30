@@ -112,8 +112,9 @@ It starts Syncthing with `STUSNJOURNAL=1` and a two-core cap by default. See
 ## Releases
 
 Versions are `v<Syncthing release>-win.<n>` (e.g. `v2.1.7-win.1`), published on
-[GitHub Releases](https://github.com/Alihkhawaher/syncthing/releases) as one zip with `syncthing.exe`,
-`sttray.exe` and the changelog. Each release's notes are its section of [CHANGELOG.md](CHANGELOG.md).
+[GitHub Releases](https://github.com/Alihkhawaher/syncthing/releases) as the setup program
+(`SyncthingTray-Setup-<version>.exe`, both programs inside) and a zip with `syncthing.exe`, `sttray.exe`
+and the changelog. Each release's notes are its section of [CHANGELOG.md](CHANGELOG.md).
 
 To make one: add `## <version> (<date>)` with what changed to `CHANGELOG.md`, commit and push to `main`,
 then run `pwsh -File release-fork.ps1 -Version <version>` (`-DryRun` builds and shows the notes without

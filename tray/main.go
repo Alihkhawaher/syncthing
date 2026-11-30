@@ -29,7 +29,7 @@ var pageNames = map[string]page{
 // -ldflags "-X main.version=..." by release-fork.ps1; "dev" otherwise.
 var version = "dev"
 
-func main() {
+func trayMain() {
 	if runSetup(os.Args[1:]) {
 		return
 	}

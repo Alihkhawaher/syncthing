@@ -176,7 +176,26 @@ shared notification budget, under the Devices notification switch.
 
 ## Install and uninstall
 
-Everything lives in the project folder:
+**The easy way:** download `SyncthingTray-Setup-<version>.exe` from the
+[releases](https://github.com/Alihkhawaher/syncthing/releases) and run it. Choose the folder (default
+`%LOCALAPPDATA%\Programs\Syncthing Tray`, or the folder of an existing install, which it updates in
+place and keeps its settings) and the icons, then Install. No admin rights needed. Uninstall from
+**Settings > Apps > Syncthing Tray**. The setup file carries both programs, so it is the only download.
+
+![Setup](docs/screenshots/setup.png)
+
+| Option | Default |
+|---|---|
+| Icon in the Start menu | on |
+| Icon on the desktop | off (on again if an earlier install made one) |
+| Start with Windows | on |
+| Start Syncthing Tray when setup finishes | on |
+
+Without a window: `SyncthingTray-Setup-<version>.exe --silent [--to <folder>] [--desktop-icon]
+[--no-start-menu] [--no-autostart] [--no-start]` (exit code 1 on failure; the details are in
+`<folder>\local\<PC>\logs\setup.log`).
+
+**By hand, or from this repository:** everything lives in the project folder:
 
 ```
 D:\Developments\syncthing\
@@ -199,16 +218,21 @@ bin\sttray.exe install     # first time, or to update after a build
 bin\sttray.exe uninstall   # --purge also removes this PC's local\<PC> folder
 ```
 
-**install** quits a running Syncthing Tray, closes SyncTrayzor and stops it starting at sign-in
-(remembered, so uninstall can put it back), copies `sttray.exe` and the fork's `syncthing.exe` into
-`bin\` (a running copy is renamed out of the way), writes default settings if there are none, adds
-Syncthing Tray to your start-up list (the per-user Run key, no admin rights) and starts it. A window
-lists what it did; the details go to `local\<PC>\logs\setup.log`.
+`install` takes the same icon and start options as the setup's `--silent` (`--desktop-icon`,
+`--no-desktop-icon`, `--no-start-menu`, `--no-autostart`, `--no-start`).
 
-**uninstall** quits the tray (which stops its Syncthing cleanly), removes it from start-up, puts
-SyncTrayzor's start-up back if install removed it and SyncTrayzor is still installed, and removes the
-programs from `bin\`. Syncthing's own configuration and database (`%LOCALAPPDATA%\Syncthing`) are never
-touched by either.
+**install** (the setup does exactly this) quits a running Syncthing Tray, closes SyncTrayzor and stops
+it starting at sign-in (remembered, so uninstall can put it back), copies `sttray.exe` and the fork's
+`syncthing.exe` into `bin\` (a running copy is renamed out of the way), writes default settings if there
+are none, writes `bin\sttray.ico` and the chosen icons (Start menu, desktop), lists it in Settings > Apps
+(per user, with Uninstall), adds Syncthing Tray to your start-up list (the per-user Run key, no admin
+rights) and starts it. A window lists what it did; the details go to `local\<PC>\logs\setup.log`.
+
+**uninstall** (Settings > Apps runs it) quits the tray (which stops its Syncthing cleanly), removes it
+from start-up, removes the icons install made and its Settings > Apps entry, puts SyncTrayzor's
+start-up back if install removed it and SyncTrayzor is still installed, and removes the programs from
+`bin\`. Syncthing's own configuration and database (`%LOCALAPPDATA%\Syncthing`) are never touched by
+either.
 
 If a Syncthing is already running, the tray attaches to it instead of starting a second one.
 
@@ -255,7 +279,9 @@ go build -trimpath -ldflags "-H windowsgui -s -w" -o sttray.exe .
 go test .
 ```
 
-No C compiler needed.
+No C compiler needed. The setup program is built from this same folder with `-tags setup`, after
+putting `sttray.exe` and `syncthing.exe` into `setup_payload.zip` here (git-ignored); `release-fork.ps1`
+does both. Its screenshot: `STTRAY_SHOTS_OUT=docs\screenshots go test -run SetupScreenshot .`
 
 **Screenshots** always use made-up data, because this repository is public: copy the build to
 `sttray-demo.exe` (so its window can be told apart from a running tray), run
@@ -295,7 +321,9 @@ and un-ignores. Instances go to `..\.pairtest\<date-time>\`.
 | File | What |
 |---|---|
 | `main.go`, `app.go` | Start-up, single instance, tray menu, notifications, wiring |
-| `install_windows.go` | `install` / `uninstall` |
+| `install_windows.go` | `install` / `uninstall`, the Settings > Apps entry |
+| `setup_ui.go`, `setup_main.go` | The setup program (`-tags setup`): its window, the embedded programs, `--silent` |
+| `shortcut_windows.go` | Start menu and desktop icons (.lnk through the shell's COM objects), the .ico |
 | `settings.go` | `settings.json`, the per-PC data folder |
 | `supervisor.go` | Runs `syncthing.exe` hidden, restarts it, stops it cleanly |
 | `client.go` | Syncthing REST API and event stream (API key read from Syncthing's `config.xml`) |

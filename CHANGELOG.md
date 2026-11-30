@@ -7,6 +7,24 @@ file; a release can't be made without one (`release-fork.ps1` refuses).
 
 Upstream Syncthing's own changes are in its release notes: https://github.com/syncthing/syncthing/releases
 
+## v2.1.7-win.3 (2026-12-01)
+
+### Syncthing Tray
+
+- **Setup program**: `SyncthingTray-Setup-<version>.exe`, one file with both programs inside. Choose the
+  folder (it finds an existing install and updates it in place, keeping its settings) and the options:
+  icon in the Start menu, icon on the desktop, start with Windows, start when done. No admin rights.
+  `--silent` installs without a window, for scripts.
+- **Listed in Settings > Apps** with its version, size and icon; Uninstall there removes the program,
+  its icons, its start-up entry and its Apps entry, and keeps your settings and Syncthing's data.
+- `sttray.exe install` does the same as the setup (it gained the icon and start options:
+  `--desktop-icon`, `--no-start-menu`, `--no-autostart`, `--no-start`). An update keeps the choices the
+  install already has (icons, start with Windows).
+- Uninstall now really removes `bin\sttray.exe`: its delayed self-delete never ran before (a quoting
+  bug). It touches the icons, the start-up entry and the Apps entry only when they belong to that
+  install, so a second install elsewhere is left alone.
+- A failed update starts the tray that was there again, and a failed icon no longer stops the install.
+
 ## v2.1.7-win.2 (2026-12-01)
 
 ### Syncthing Tray

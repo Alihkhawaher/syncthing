@@ -7,6 +7,7 @@ import (
 	"io"
 	"log"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -38,12 +39,68 @@ import (
 // logs) is kept unless --purge. Syncthing's own configuration and database
 // (%LOCALAPPDATA%\Syncthing) are never touched.
 
-const runKey = `Software\Microsoft\Windows\CurrentVersion\Run`
+const (
+	runKey = `Software\Microsoft\Windows\CurrentVersion\Run`
+	// uninstallKey is the entry in Settings > Apps (per user, no admin).
+	uninstallKey = `Software\Microsoft\Windows\CurrentVersion\Uninstall\SyncthingTray`
+)
 
 type installState struct {
 	InstalledAt          time.Time `json:"installedAt"`
 	SyncTrayzorRunValue  string    `json:"syncTrayzorRunValue,omitempty"` // what install removed, to restore
 	SyncTrayzorWasActive bool      `json:"syncTrayzorWasActive"`
+	// Shortcuts install created (by kind: desktop, startmenu), removed by
+	// uninstall or when a later install is told not to keep them.
+	Shortcuts map[string]string `json:"shortcuts,omitempty"`
+	// IconsChosen: an install since icons existed recorded the choice, so
+	// "no Start menu icon" is remembered too (older installs default to one).
+	IconsChosen bool `json:"iconsChosen,omitempty"`
+}
+
+// installOptions are the choices of the setup window or the command line.
+type installOptions struct {
+	TraySrc       string // the sttray.exe to install; "" = this program
+	DesktopIcon   bool
+	StartMenuIcon bool
+	Autostart     bool // start with Windows
+	StartNow      bool
+}
+
+// applyInstallFlags applies the command line's icon and start choices
+// (shared by "sttray.exe install" and "setup.exe --silent").
+func applyInstallFlags(opt *installOptions, args []string) {
+	for _, a := range args {
+		switch a {
+		case "--desktop-icon":
+			opt.DesktopIcon = true
+		case "--no-desktop-icon":
+			opt.DesktopIcon = false
+		case "--no-start-menu":
+			opt.StartMenuIcon = false
+		case "--no-autostart":
+			opt.Autostart = false
+		case "--no-start":
+			opt.StartNow = false
+		}
+	}
+}
+
+// defaultInstallOptions: for a new install a Start menu icon, start with
+// Windows and start now; for an update of an existing install, the choices
+// it has now (its icons, whether it starts with Windows), so an update never
+// turns back on what the user turned off.
+func defaultInstallOptions(project string) installOptions {
+	opt := installOptions{StartMenuIcon: true, Autostart: true, StartNow: true}
+	if !isInstallDir(project) {
+		return opt
+	}
+	st := loadInstallState(project)
+	_, opt.DesktopIcon = st.Shortcuts[shortcutKindDesktop]
+	if st.IconsChosen {
+		_, opt.StartMenuIcon = st.Shortcuts[shortcutKindStartMenu]
+	}
+	opt.Autostart = autostartIs(filepath.Join(project, "bin", "sttray.exe"))
+	return opt
 }
 
 var (
@@ -91,6 +148,8 @@ func runSetup(args []string) bool {
 			purge = true
 		}
 	}
+	opt := defaultInstallOptions(project)
+	applyInstallFlags(&opt, args[1:])
 	logDir := filepath.Join(dataDirFor(project), "logs")
 	_ = os.MkdirAll(logDir, 0o755)
 	if f, err := os.OpenFile(filepath.Join(logDir, "setup.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644); err == nil {
@@ -102,7 +161,7 @@ func runSetup(args []string) bool {
 	var lines []string
 	var err error
 	if args[0] == "install" {
-		lines, err = install(project, syncthingSrc)
+		lines, err = install(project, syncthingSrc, opt)
 	} else {
 		lines, err = uninstall(project, purge)
 	}
@@ -117,8 +176,7 @@ func runSetup(args []string) bool {
 	if pendingSelfDelete != "" {
 		// Only now, after the window is closed: this process exits right
 		// after, so the short delay lets the file be deleted.
-		bin := filepath.Dir(pendingSelfDelete)
-		_ = hiddenCmd("cmd", "/C", fmt.Sprintf(`ping -n 3 127.0.0.1 >nul & del /f /q "%s" & rmdir "%s"`, pendingSelfDelete, bin)).Start()
+		_ = selfDeleteCmd(pendingSelfDelete).Start()
 	}
 	return true
 }
@@ -126,6 +184,16 @@ func runSetup(args []string) bool {
 // pendingSelfDelete is set by uninstall when the running program is the
 // bin\sttray.exe being removed.
 var pendingSelfDelete string
+
+// selfDeleteCmd deletes exe and then its folder if empty, two seconds after
+// it starts (once this process has exited). The command line is given to
+// cmd.exe as is: Go would escape the quotes around the paths as \", which
+// cmd.exe does not understand.
+func selfDeleteCmd(exe string) *exec.Cmd {
+	cmd := hiddenCmd("cmd.exe")
+	cmd.SysProcAttr.CmdLine = fmt.Sprintf(`cmd.exe /D /C "ping -n 3 127.0.0.1 >nul & del /f /q "%s" & rmdir "%s""`, exe, filepath.Dir(exe))
+	return cmd
+}
 
 // exeFromCommandLine returns the program path of a Run-key style command
 // line: `"C:\Program Files\X\x.exe" -flag` or `C:\x.exe -flag`.
@@ -143,7 +211,9 @@ func exeFromCommandLine(cl string) string {
 	return cl
 }
 
-func statePath(project string) string { return filepath.Join(dataDirFor(project), "install-state.json") }
+func statePath(project string) string {
+	return filepath.Join(dataDirFor(project), "install-state.json")
+}
 
 func loadInstallState(project string) installState {
 	var st installState
@@ -223,8 +293,10 @@ func sameFile(a, b string) (bool, error) {
 	return os.SameFile(sa, sb), nil
 }
 
-func install(project, syncthingSrc string) ([]string, error) {
-	var out []string
+func install(project, syncthingSrc string, opt installOptions) (out []string, err error) {
+	if project, err = filepath.Abs(project); err != nil {
+		return out, err
+	}
 	bin, local := filepath.Join(project, "bin"), dataDirFor(project)
 	if err := os.MkdirAll(bin, 0o755); err != nil {
 		return out, err
@@ -236,6 +308,16 @@ func install(project, syncthingSrc string) ([]string, error) {
 		return out, err
 	} else if found {
 		out = append(out, "Stopped the running Syncthing Tray.")
+		// If anything below fails, start the tray that is there again: a
+		// failed update must not leave the PC without sync.
+		defer func() {
+			if err == nil {
+				return
+			}
+			if exe := filepath.Join(bin, "sttray.exe"); fileExists(exe) && launchDetached(exe) == nil {
+				out = append(out, "Started the existing Syncthing Tray again.")
+			}
+		}()
 	}
 
 	st := loadInstallState(project)
@@ -275,8 +357,12 @@ func install(project, syncthingSrc string) ([]string, error) {
 	if err != nil {
 		return out, err
 	}
+	traySrc := opt.TraySrc
+	if traySrc == "" {
+		traySrc = self
+	}
 	trayDst := filepath.Join(bin, "sttray.exe")
-	if err := copyFile(self, trayDst); err != nil {
+	if err := copyFile(traySrc, trayDst); err != nil {
 		return out, err
 	}
 	if syncthingSrc == "" {
@@ -312,33 +398,197 @@ func install(project, syncthingSrc string) ([]string, error) {
 		out = append(out, "Kept the existing settings in "+local)
 	}
 
-	// Start with Windows, and start now through the task (outside whatever
-	// launched the installer).
-	if err := setAutostart(true, trayDst); err != nil {
+	// Icons and the Settings > Apps entry. A failure here (e.g. a desktop
+	// that Controlled Folder Access protects) is only a warning: the programs
+	// are in place, so start-up and starting must still happen.
+	icon, ierr := writeAppIcon(bin)
+	if ierr != nil {
+		out = append(out, "Warning: could not write the icon file: "+ierr.Error())
+		icon = trayDst
+	}
+	st = loadInstallState(project)
+	if st.Shortcuts == nil {
+		st.Shortcuts = map[string]string{}
+	}
+	st.IconsChosen = true
+	for _, sc := range []struct {
+		kind, name string
+		want       bool
+	}{{shortcutKindStartMenu, "Start menu", opt.StartMenuIcon}, {shortcutKindDesktop, "desktop", opt.DesktopIcon}} {
+		p, perr := shortcutPath(sc.kind)
+		if perr != nil {
+			out = append(out, "Warning: no "+sc.name+" folder: "+perr.Error())
+			continue
+		}
+		if sc.want {
+			if serr := createShortcut(p, trayDst, "", shortcutDescription, icon); serr != nil {
+				out = append(out, "Warning: could not make the "+sc.name+" icon: "+serr.Error())
+				continue
+			}
+			st.Shortcuts[sc.kind] = p
+			out = append(out, "Icon on the "+sc.name+".")
+		} else if _, ok := st.Shortcuts[sc.kind]; ok {
+			_ = os.Remove(p) // made by an earlier install, no longer wanted
+			delete(st.Shortcuts, sc.kind)
+		}
+	}
+	if err := saveInstallState(project, st); err != nil {
 		return out, err
 	}
-	out = append(out, "Starts with Windows (Run key \""+autostartName+"\").")
-	if err := launchDetached(trayDst); err != nil {
-		return out, fmt.Errorf("start: %w", err)
+	if rerr := registerUninstall(project, bin, trayDst, icon); rerr != nil {
+		out = append(out, "Warning: not listed in Settings > Apps: "+rerr.Error())
+	} else {
+		out = append(out, "Listed in Settings > Apps (uninstall it from there).")
 	}
-	out = append(out, "Started. Look for the round green icon in the notification area.")
+
+	// Start with Windows, and start now (outside whatever launched the
+	// installer).
+	if opt.Autostart || autostartIs(trayDst) { // never remove another install's start-up
+		if err := setAutostart(opt.Autostart, trayDst); err != nil {
+			return out, err
+		}
+	}
+	if opt.Autostart {
+		out = append(out, "Starts with Windows (Run key \""+autostartName+"\").")
+	}
+	if opt.StartNow {
+		if err := launchDetached(trayDst); err != nil {
+			return out, fmt.Errorf("start: %w", err)
+		}
+		out = append(out, "Started. Look for the round green icon in the notification area.")
+	}
 	log.Println("install:", strings.Join(out, " | "))
 	return out, nil
 }
 
+func fileExists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
+}
+
+// appsEntryProject is the InstallLocation of the Settings > Apps entry
+// ("" if there is none), and whether the entry is Syncthing Tray's at all.
+func appsEntryProject() (loc string, ours bool) {
+	k, err := registry.OpenKey(registry.CURRENT_USER, uninstallKey, registry.QUERY_VALUE)
+	if err != nil {
+		return "", true // none: free to write
+	}
+	defer k.Close()
+	name, _, _ := k.GetStringValue("DisplayName")
+	loc, _, _ = k.GetStringValue("InstallLocation")
+	return loc, name == "Syncthing Tray"
+}
+
+// registerUninstall writes the Settings > Apps entry (per user). An entry
+// of the same key name that is not Syncthing Tray's is left alone.
+func registerUninstall(project, bin, trayDst, icon string) error {
+	if _, ours := appsEntryProject(); !ours {
+		return errors.New("another program uses the entry name SyncthingTray")
+	}
+	k, _, err := registry.CreateKey(registry.CURRENT_USER, uninstallKey, registry.SET_VALUE|registry.QUERY_VALUE)
+	if err != nil {
+		return err
+	}
+	defer k.Close()
+	var size uint32
+	for _, n := range []string{"sttray.exe", "syncthing.exe"} {
+		if fi, err := os.Stat(filepath.Join(bin, n)); err == nil {
+			size += uint32(fi.Size() / 1024)
+		}
+	}
+	for name, v := range map[string]string{
+		"DisplayName":     "Syncthing Tray",
+		"DisplayVersion":  version,
+		"Publisher":       "Syncthing Tray (Windows fork of Syncthing)",
+		"DisplayIcon":     icon,
+		"InstallLocation": project,
+		"UninstallString": `"` + trayDst + `" uninstall`,
+		"URLInfoAbout":    "https://github.com/Alihkhawaher/syncthing",
+		"InstallDate":     time.Now().Format("20060102"),
+	} {
+		if err := k.SetStringValue(name, v); err != nil {
+			return err
+		}
+	}
+	for name, v := range map[string]uint32{"NoModify": 1, "NoRepair": 1, "EstimatedSize": size} {
+		if err := k.SetDWordValue(name, v); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// installedProject is the folder of an existing install (from its Settings >
+// Apps entry), or "".
+func installedProject() string {
+	k, err := registry.OpenKey(registry.CURRENT_USER, uninstallKey, registry.QUERY_VALUE)
+	if err != nil {
+		return ""
+	}
+	defer k.Close()
+	p, _, err := k.GetStringValue("InstallLocation")
+	if err != nil {
+		return ""
+	}
+	if _, err := os.Stat(filepath.Join(p, "bin", "sttray.exe")); err != nil {
+		return ""
+	}
+	return p
+}
+
+// autostartIs reports whether the start-up entry runs exe.
+func autostartIs(exe string) bool {
+	k, err := registry.OpenKey(registry.CURRENT_USER, runKey, registry.QUERY_VALUE)
+	if err != nil {
+		return false
+	}
+	defer k.Close()
+	v, _, err := k.GetStringValue(autostartName)
+	return err == nil && samePath(exeFromCommandLine(v), exe)
+}
+
+// samePath compares two folder paths the way Windows does (case-insensitive).
+func samePath(a, b string) bool {
+	return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
+}
+
 func uninstall(project string, purge bool) ([]string, error) {
 	var out []string
+	project, err := filepath.Abs(project)
+	if err != nil {
+		return out, err
+	}
+	trayExe := filepath.Join(project, "bin", "sttray.exe")
 	if found, err := quitRunningTray(); err != nil {
 		return out, err
 	} else if found {
 		out = append(out, "Stopped Syncthing Tray and its Syncthing.")
 	}
-	if err := setAutostart(false, ""); err != nil {
-		return out, err
+	// Start-up, icons and the Settings > Apps entry are shared by name with
+	// any other install of Syncthing Tray on this PC: remove them only if
+	// they are this install's.
+	if autostartIs(trayExe) {
+		if err := setAutostart(false, ""); err != nil {
+			return out, err
+		}
+		out = append(out, "Syncthing Tray no longer starts with Windows.")
 	}
-	out = append(out, "Syncthing Tray no longer starts with Windows.")
+	loc, ours := appsEntryProject()
+	owner := ours && (loc == "" || samePath(loc, project))
 
 	st := loadInstallState(project)
+	if owner {
+		for kind := range st.Shortcuts {
+			if p, err := shortcutPath(kind); err == nil && os.Remove(p) == nil {
+				out = append(out, "Removed the icon "+p)
+			}
+		}
+		if loc != "" && registry.DeleteKey(registry.CURRENT_USER, uninstallKey) == nil {
+			out = append(out, "Removed from Settings > Apps.")
+		}
+	}
+	st.Shortcuts = nil
+	_ = saveInstallState(project, st)
 	if st.SyncTrayzorRunValue != "" {
 		if _, err := os.Stat(exeFromCommandLine(st.SyncTrayzorRunValue)); err == nil {
 			if k, err := registry.OpenKey(registry.CURRENT_USER, runKey, registry.SET_VALUE); err == nil {
@@ -355,12 +605,11 @@ func uninstall(project string, purge bool) ([]string, error) {
 	bin := filepath.Join(project, "bin")
 	self, _ := os.Executable()
 	var failed []string
-	for _, name := range []string{"syncthing.exe", "syncthing.exe.old", "sttray.exe.old"} {
+	for _, name := range []string{"syncthing.exe", "syncthing.exe.old", "sttray.exe.old", "sttray.ico"} {
 		if err := os.Remove(filepath.Join(bin, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			failed = append(failed, name)
 		}
 	}
-	trayExe := filepath.Join(bin, "sttray.exe")
 	if same, _ := sameFile(self, trayExe); same {
 		pendingSelfDelete = trayExe // after the result window closes (runSetup)
 	} else {
