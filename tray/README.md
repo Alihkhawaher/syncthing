@@ -10,6 +10,11 @@ Direct3D. There is no embedded browser.
 
 ![Overview](docs/screenshots/overview.png)
 
+In a light theme too: it follows Windows' app mode, or set it in Settings or with the sun/moon at the
+bottom of the sidebar.
+
+![Overview in the light theme](docs/screenshots/overview-light.png)
+
 ## Why not SyncTrayzor
 
 On a 300,000-file folder, SyncTrayzor used about one CPU core by itself:
@@ -75,8 +80,13 @@ highlighted with its reason.
 ![Activity](docs/screenshots/activity.png)
 
 **Settings.** Start with Windows (your user's start-up list, no admin rights), run Syncthing or only
-attach to one already running, the three notification switches, and the engine: which `syncthing.exe`,
-its configuration folder, and its environment.
+attach to one already running, the theme, the three notification switches, and the engine: which
+`syncthing.exe`, its configuration folder, and its environment.
+
+**Theme.** System (the default: follows Windows' app mode, Settings › Personalization › Colors, and
+changes with it while the window is open), Light or Dark. It applies at once and is saved straight away,
+without Save. The sun/moon at the bottom of the sidebar switches to the other one (saved as Light or
+Dark). The title bar follows the theme; the tray icons don't change.
 
 ![Settings](docs/screenshots/settings.png)
 
@@ -132,6 +142,7 @@ uses `local\<PC name>\` next to itself.
 | `startSyncthing` | `true` | Run Syncthing; `false` only shows one that is already running |
 | `notifyConflicts`, `notifyErrors`, `notifyDevices` | `true` | Notification switches |
 | `notifyEveryHours` | `24` | At most one notification of any kind per this many hours; `0` = no limit |
+| `theme` | `system` | The window's look: `system` (follow Windows' app mode), `light` or `dark` |
 
 Useful `env` entries for this fork: `STUSNJOURNAL=1` (NTFS change journal: no full scan at start-up),
 `GOMAXPROCS=2` (never more than two cores), `STIOPRIORITY=verylow|low|normal` (disk priority, default
@@ -146,7 +157,8 @@ sttray.exe --dump            the running one writes all goroutine stacks to logs
 sttray.exe install           install into <project>\bin (see above)
 sttray.exe uninstall         remove it (--purge: also this PC's settings and logs)
 sttray.exe --demo            the window with made-up data: no Syncthing, no tray icon, nothing saved
-                             (add --show=<page>); used for the screenshots, safe next to the real tray
+                             (add --show=<page>, --theme=light|dark); used for the screenshots, safe
+                             next to the real tray
 ```
 
 ## Building
@@ -160,8 +172,10 @@ No C compiler needed.
 
 **Screenshots** always use made-up data, because this repository is public: copy the build to
 `sttray-demo.exe` (so its window can be told apart from a running tray), run
-`sttray-demo.exe --demo --show=<page>`, then
-`tools\screenshot.ps1 -Out docs\screenshots\<page>.png -Class sttray-demo.exe`. The icon sheet:
+`sttray-demo.exe --demo --show=<page> --theme=dark`, then
+`tools\screenshot.ps1 -Out docs\screenshots\<page>.png -Class sttray-demo.exe`. The page shots are in
+the dark theme; `overview-light.png` is `--show=overview --theme=light`. Wait until the window has its
+full size (a few seconds) before capturing. The icon sheet:
 `STTRAY_ICONS_OUT=docs\screenshots\icons.png go test -run IconSheet .`
 
 ## How it stays light
@@ -187,8 +201,9 @@ No C compiler needed.
 | `state.go` | Folders, devices, conflicts and activity, kept current from events |
 | `notify.go` | The shared notification budget and the "still there after a minute" check for errors |
 | `tray_windows.go`, `icons.go` | Win32 notification-area icon, menu, notifications; icons drawn in code |
-| `window_windows.go` | Dark title bar and window icon |
+| `window_windows.go` | Title bar in the window's theme, and the window icon |
+| `theme_windows.go` | The `theme` setting, Windows' app mode (watched in the registry), applying a theme |
 | `shell_windows.go` | Open files, reveal in Explorer, start with Windows |
 | `procstats_windows.go` | Engine CPU, memory, priority class and disk priority |
-| `ui*.go` | The window: design kit, Overview, Conflicts, Activity, Settings |
+| `ui*.go` | The window: design kit (`ui_kit.go`, with the dark and light palettes), Overview, Conflicts, Activity, Settings |
 | `diff.go` | Line diff (Myers) for the conflict comparison |

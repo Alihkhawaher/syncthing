@@ -27,6 +27,7 @@ type settingsPage struct {
 	list                   widget.List
 
 	save, restart, web, logs, stlog widget.Clickable
+	theme                           [3]widget.Clickable // System, Light, Dark
 	status                          string
 	statErr                         bool
 }
@@ -158,6 +159,11 @@ func (p *settingsPage) layout(gtx C, u *UI, snap Snapshot) D {
 			})
 		},
 		func(gtx C) D {
+			return card(th, gtx, "Appearance", func(gtx C) D {
+				return p.themeRow(gtx, u)
+			})
+		},
+		func(gtx C) D {
 			return card(th, gtx, "Notifications", func(gtx C) D {
 				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 					layout.Rigid(func(gtx C) D {
@@ -221,6 +227,48 @@ func (p *settingsPage) layout(gtx C, u *UI, snap Snapshot) D {
 		},
 	}
 	return p.list.Layout(gtx, len(sections), func(gtx C, i int) D { return sections[i](gtx) })
+}
+
+var themeChoices = [3]string{themeSystem, themeLight, themeDark}
+
+// themeRow is the three-way theme choice. Unlike the switches around it, it
+// applies and saves at once, without Save: the change is plain to see, so it
+// should not wait for a button.
+func (p *settingsPage) themeRow(gtx C, u *UI) D {
+	th := u.th
+	cur := normalizeTheme(u.a.Settings().Theme)
+	selected := 0
+	for i, t := range themeChoices {
+		if t == cur {
+			selected = i
+		}
+	}
+	sub := "Follows Windows' app mode (Settings › Personalization › Colors), and changes with it."
+	switch cur {
+	case themeLight:
+		sub = "Always light."
+	case themeDark:
+		sub = "Always dark."
+	}
+	return layout.Inset{Top: 6, Bottom: 6}.Layout(gtx, func(gtx C) D {
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+			layout.Flexed(1, func(gtx C) D {
+				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+					layout.Rigid(lbl(th, 14, "Theme", cText).Layout),
+					layout.Rigid(lbl(th, 12, sub, cFaint).Layout),
+				)
+			}),
+			layout.Rigid(func(gtx C) D {
+				dims, clicked := choicePills(th, gtx, p.theme[:], []string{"System", "Light", "Dark"}, selected)
+				if clicked >= 0 && themeChoices[clicked] != cur {
+					if err := u.a.SetTheme(themeChoices[clicked]); err != nil {
+						p.setStatus("Could not save the theme: "+err.Error(), true)
+					}
+				}
+				return dims
+			}),
+		)
+	})
 }
 
 func card(th *material.Theme, gtx C, title string, w layout.Widget) D {

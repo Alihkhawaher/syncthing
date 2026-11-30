@@ -7,6 +7,15 @@ file; a release can't be made without one (`release-fork.ps1` refuses).
 
 Upstream Syncthing's own changes are in its release notes: https://github.com/syncthing/syncthing/releases
 
+## Unreleased
+
+### Syncthing Tray
+
+- **Light and dark themes.** Settings › Appearance: System (follows Windows' app mode, and changes with
+  it), Light or Dark, applied and saved at once; a sun/moon at the bottom of the sidebar switches between
+  them. The title bar follows the theme. Every colour in the window is now a named palette colour with a
+  light and a dark value.
+
 ## v2.1.7-win.1 (2026-11-30)
 
 The first release of the fork, on Syncthing v2.1.7.

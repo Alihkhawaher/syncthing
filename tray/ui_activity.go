@@ -465,7 +465,7 @@ func activityRow(gtx C, th *material.Theme, r actRow, i int, clk *widget.Clickab
 								if r.err == "" {
 									return D{}
 								}
-								return oneLine(lbl(th, 11, r.err, rgb(0xFCA5A5))).Layout(gtx)
+								return oneLine(lbl(th, 11, r.err, cRedText)).Layout(gtx)
 							}),
 						)
 					},
@@ -499,7 +499,7 @@ func rowTooltip(gtx C, th *material.Theme, row image.Point, status string, col c
 				if errText == "" {
 					return D{}
 				}
-				return lbl(th, 11, errText, rgb(0xFCA5A5)).Layout(gtx)
+				return lbl(th, 11, errText, cRedText).Layout(gtx)
 			}),
 		)
 	})

@@ -72,18 +72,23 @@ func main() {
 }
 
 // runDemo opens the window with made-up data (demo.go): no Syncthing, no
-// tray icon, no settings or logs written. --show=<page> picks the page.
+// tray icon, no settings or logs written. --show=<page> picks the page,
+// --theme=light|dark|system the theme (default: system).
 func runDemo() {
 	log.SetOutput(io.Discard)
 	show := pageOverview
+	s := defaultSettings()
 	for _, arg := range os.Args[1:] {
 		if v, ok := strings.CutPrefix(arg, "--show="); ok {
 			if p, ok := pageNames[strings.ToLower(v)]; ok {
 				show = p
 			}
 		}
+		if v, ok := strings.CutPrefix(arg, "--theme="); ok {
+			s.Theme = normalizeTheme(v)
+		}
 	}
-	a := newTrayApp(defaultSettings())
+	a := newTrayApp(s)
 	a.demo = true
 	a.gate = newNotifyGate()
 	a.st.loadDemo()

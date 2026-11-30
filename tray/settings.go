@@ -34,6 +34,10 @@ type Settings struct {
 	// NotifyEveryHours: at most one notification of any kind per this many
 	// hours (default 24). The tray icon shows the rest.
 	NotifyEveryHours float64 `json:"notifyEveryHours"`
+
+	// Theme is the window's look: "system" (follow Windows' app mode, the
+	// default), "light" or "dark".
+	Theme string `json:"theme"`
 }
 
 func defaultSettings() Settings {
@@ -42,11 +46,12 @@ func defaultSettings() Settings {
 			"STUSNJOURNAL": "1", // change journal (fork feature)
 			"GOMAXPROCS":   "2", // never more than two cores
 		},
-		StartSyncthing:  true,
+		StartSyncthing:   true,
 		NotifyConflicts:  true,
 		NotifyErrors:     true,
 		NotifyDevices:    true,
 		NotifyEveryHours: 24,
+		Theme:            themeSystem,
 	}
 }
 
@@ -77,9 +82,15 @@ func computerName() string {
 func settingsPath() string { return filepath.Join(dataDir(), "settings.json") }
 func logsDir() string      { return filepath.Join(dataDir(), "logs") }
 
-func loadSettings() Settings {
+func loadSettings() Settings { return loadSettingsFrom(settingsPath()) }
+
+func (s Settings) save() error { return s.saveTo(settingsPath()) }
+
+// loadSettingsFrom reads a settings file over the defaults; a missing or
+// unreadable file gives the defaults.
+func loadSettingsFrom(path string) Settings {
 	s := defaultSettings()
-	bs, err := os.ReadFile(settingsPath())
+	bs, err := os.ReadFile(path)
 	if err != nil {
 		return s
 	}
@@ -87,22 +98,24 @@ func loadSettings() Settings {
 	if s.Env == nil {
 		s.Env = map[string]string{}
 	}
+	s.Theme = normalizeTheme(s.Theme)
 	return s
 }
 
-func (s Settings) save() error {
+// saveTo writes the settings file whole: a temporary file, then a rename.
+func (s Settings) saveTo(path string) error {
 	bs, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(dataDir(), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	tmp := settingsPath() + ".tmp"
+	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, bs, 0o644); err != nil {
 		return err
 	}
-	return os.Rename(tmp, settingsPath())
+	return os.Rename(tmp, path)
 }
 
 func (s Settings) syncthingExe() string {

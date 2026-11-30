@@ -330,7 +330,7 @@ func (p *conflictsPage) rowView(gtx C, u *UI, c Conflict) D {
 	if active {
 		bg = cCardHi
 	} else if r.clk.Hovered() {
-		bg = rgb(0x172029)
+		bg = cHover
 	}
 	dir, base := path.Split(c.Original)
 	return r.clk.Layout(gtx, func(gtx C) D {
@@ -486,9 +486,9 @@ func (p *conflictsPage) diffPane(gtx C, u *UI, c Conflict, dv diffView) D {
 				bg, fg, sign := cCard, cMuted, " "
 				switch op.Kind {
 				case '-':
-					bg, fg, sign = cDelBg, rgb(0xFCA5A5), "−"
+					bg, fg, sign = cDelBg, cRedText, "−"
 				case '+':
-					bg, fg, sign = cAddBg, rgb(0x86EFAC), "+"
+					bg, fg, sign = cAddBg, cGreenText, "+"
 				}
 				num := func(n int) string {
 					if n == 0 {

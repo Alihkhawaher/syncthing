@@ -26,7 +26,7 @@ func (d *dialog) Layout(gtx C, th *material.Theme, title string, width unit.Dp, 
 	macro := op.Record(gtx.Ops)
 	full := gtx.Constraints.Max
 	gtx.Constraints.Min = full
-	fillRect(gtx, rgba(0x000000, 0x9a), full, 0)
+	fillRect(gtx, cScrim, full, 0)
 	d.backdrop.Layout(gtx, func(gtx C) D { return D{Size: full} })
 	layout.Center.Layout(gtx, func(gtx C) D {
 		w := min(gtx.Dp(width), full.X-gtx.Dp(32))

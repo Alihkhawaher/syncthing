@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"gioui.org/f32"
 	"gioui.org/font"
 	"gioui.org/layout"
 	"gioui.org/op"
@@ -24,27 +25,124 @@ type (
 	D = layout.Dimensions
 )
 
-// Palette: a calm dark theme.
+// The palette: every colour the window uses, by role. Pages use only these
+// names, never colour literals, so switching the theme (applyPalette) changes
+// every page at once. They are read and written only on the window's own
+// goroutine (UI.syncTheme applies a new theme at the start of a frame).
 var (
-	cBg        = rgb(0x0D1218)
-	cSidebar   = rgb(0x091017)
-	cCard      = rgb(0x141C25)
-	cCardHi    = rgb(0x1A2430)
-	cBorder    = rgb(0x22303F)
-	cText      = rgb(0xE6EDF3)
-	cMuted     = rgb(0x8B98A7)
-	cFaint     = rgb(0x5B6878)
-	cAccent    = rgb(0x2DD4BF)
-	cAccentDim = rgb(0x134E4A)
-	cGreen     = rgb(0x22C55E)
-	cBlue      = rgb(0x3B82F6)
-	cSky       = rgb(0x0EA5E9)
-	cAmber     = rgb(0xF59E0B)
-	cRed       = rgb(0xEF4444)
-	cSlate     = rgb(0x94A3B8)
-	cAddBg     = tint(cGreen, cCard, 0.14)
-	cDelBg     = tint(cRed, cCard, 0.14)
+	cBg        color.NRGBA // the page behind the cards
+	cSidebar   color.NRGBA // the sidebar, and the title bar on Windows 11
+	cCard      color.NRGBA // cards, rows, dialogs
+	cCardHi    color.NRGBA // the selected row or page, ghost buttons
+	cHover     color.NRGBA // a row under the mouse (between cCard and cCardHi)
+	cBorder    color.NRGBA // lines, empty progress bars, switch tracks
+	cText      color.NRGBA // main text
+	cMuted     color.NRGBA // secondary text
+	cFaint     color.NRGBA // captions, hints, disabled text
+	cAccent    color.NRGBA // the brand teal: primary buttons, the selected page
+	cOnAccent  color.NRGBA // text on cAccent
+	cGreen     color.NRGBA // up to date
+	cBlue      color.NRGBA // syncing, from other devices
+	cSky       color.NRGBA // scanning
+	cAmber     color.NRGBA // waiting, conflicts
+	cOnAmber   color.NRGBA // text on cAmber (the sidebar's count badges)
+	cRed       color.NRGBA // errors
+	cRedText   color.NRGBA // longer error text, danger buttons, removed lines
+	cGreenText color.NRGBA // added lines
+	cSlate     color.NRGBA // paused
+	cAddBg     color.NRGBA // an added line in a comparison
+	cDelBg     color.NRGBA // a removed line in a comparison
+	cScrim     color.NRGBA // the dimmed backdrop behind a dialog
 )
+
+// palette is one theme's values for the colours above.
+type palette struct {
+	Light                                                     bool
+	Bg, Sidebar, Card, CardHi, Hover, Border                  color.NRGBA
+	Text, Muted, Faint, Accent, OnAccent                      color.NRGBA
+	Green, Blue, Sky, Amber, OnAmber, Red, RedText, GreenText color.NRGBA
+	Slate, Scrim                                              color.NRGBA
+}
+
+// darkPalette: a calm dark theme (the original look).
+var darkPalette = palette{
+	Bg:        rgb(0x0D1218),
+	Sidebar:   rgb(0x091017),
+	Card:      rgb(0x141C25),
+	CardHi:    rgb(0x1A2430),
+	Hover:     rgb(0x172029),
+	Border:    rgb(0x22303F),
+	Text:      rgb(0xE6EDF3),
+	Muted:     rgb(0x8B98A7),
+	Faint:     rgb(0x5B6878),
+	Accent:    rgb(0x2DD4BF),
+	OnAccent:  rgb(0x042F2E),
+	Green:     rgb(0x22C55E),
+	Blue:      rgb(0x3B82F6),
+	Sky:       rgb(0x0EA5E9),
+	Amber:     rgb(0xF59E0B),
+	OnAmber:   rgb(0x1C1100),
+	Red:       rgb(0xEF4444),
+	RedText:   rgb(0xFCA5A5),
+	GreenText: rgb(0x86EFAC),
+	Slate:     rgb(0x94A3B8),
+	Scrim:     rgba(0x000000, 0x9A),
+}
+
+// lightPalette: the same calm layout on white cards over a cool grey page.
+// The hues are the dark theme's, one or two steps deeper so that text in
+// them reads on white (at least 4.5:1, checked in theme_test.go).
+var lightPalette = palette{
+	Light:     true,
+	Bg:        rgb(0xF2F4F7),
+	Sidebar:   rgb(0xE8ECF1),
+	Card:      rgb(0xFFFFFF),
+	CardHi:    rgb(0xDDE4EC),
+	Hover:     rgb(0xEEF2F6),
+	Border:    rgb(0xD3DAE3),
+	Text:      rgb(0x16202B),
+	Muted:     rgb(0x4A5767),
+	Faint:     rgb(0x657080),
+	Accent:    rgb(0x0F766E),
+	OnAccent:  rgb(0xFFFFFF),
+	Green:     rgb(0x15803D),
+	Blue:      rgb(0x2563EB),
+	Sky:       rgb(0x0369A1),
+	Amber:     rgb(0xB45309),
+	OnAmber:   rgb(0xFFFFFF),
+	Red:       rgb(0xDC2626),
+	RedText:   rgb(0xB91C1C),
+	GreenText: rgb(0x166534),
+	Slate:     rgb(0x5E6B7D),
+	Scrim:     rgba(0x0B1220, 0x70),
+}
+
+// paletteLight is the theme applied now.
+var paletteLight bool
+
+func init() { applyPalette(darkPalette) }
+
+// applyPalette makes p the window's colours. Call it on the window's
+// goroutine only (or before the window exists).
+func applyPalette(p palette) {
+	cBg, cSidebar, cCard, cCardHi, cHover, cBorder = p.Bg, p.Sidebar, p.Card, p.CardHi, p.Hover, p.Border
+	cText, cMuted, cFaint, cAccent, cOnAccent = p.Text, p.Muted, p.Faint, p.Accent, p.OnAccent
+	cGreen, cBlue, cSky, cAmber, cOnAmber = p.Green, p.Blue, p.Sky, p.Amber, p.OnAmber
+	cRed, cRedText, cGreenText, cSlate, cScrim = p.Red, p.RedText, p.GreenText, p.Slate, p.Scrim
+	cAddBg = tint(cGreen, cCard, 0.14)
+	cDelBg = tint(cRed, cCard, 0.14)
+	if p.Light {
+		// Deeper hues tint more strongly on white; keep the rows as quiet.
+		cAddBg = tint(cGreen, cCard, 0.10)
+		cDelBg = tint(cRed, cCard, 0.09)
+	}
+	paletteLight = p.Light
+}
+
+// setThemePalette points a material theme at the current palette.
+func setThemePalette(th *material.Theme) {
+	th.Palette = material.Palette{Bg: cBg, Fg: cText, ContrastBg: cAccent, ContrastFg: cOnAccent}
+}
 
 // tint mixes c over bg in sRGB and returns an opaque colour. Gio blends
 // translucent colours in linear light, which makes a 15% tint look like 40%,
@@ -74,7 +172,7 @@ func newTheme() *material.Theme {
 	th.Shaper = text.NewShaper() // system fonts too: Segoe UI, Arabic, emoji
 	th.Face = uiFont
 	th.TextSize = unit.Sp(14)
-	th.Palette = material.Palette{Bg: cBg, Fg: cText, ContrastBg: cAccent, ContrastFg: rgb(0x042F2E)}
+	setThemePalette(th)
 	return th
 }
 
@@ -175,11 +273,11 @@ func button(th *material.Theme, gtx C, clk *widget.Clickable, kind btnKind, txt 
 	b.Inset = layout.Inset{Top: 7, Bottom: 7, Left: 14, Right: 14}
 	switch kind {
 	case btnPrimary:
-		b.Background, b.Color = cAccent, rgb(0x042F2E)
+		b.Background, b.Color = cAccent, cOnAccent
 	case btnGhost:
 		b.Background, b.Color = cCardHi, cText
 	case btnDanger:
-		b.Background, b.Color = tint(cRed, cBg, 0.2), rgb(0xFCA5A5)
+		b.Background, b.Color = tint(cRed, cBg, 0.2), cRedText
 	case btnSubtle:
 		b.Background, b.Color = color.NRGBA{}, cMuted
 	}
@@ -230,7 +328,7 @@ func navItem(th *material.Theme, gtx C, clk *widget.Clickable, txt string, activ
 						}
 						return box(gtx, badgeCol, 9, 0, func(gtx C) D {
 							return layout.Inset{Left: 7, Right: 7, Top: 1, Bottom: 1}.Layout(gtx,
-								bold(lbl(th, 11, fmt.Sprint(badge), rgb(0x1C1100))).Layout)
+								bold(lbl(th, 11, fmt.Sprint(badge), cOnAmber)).Layout)
 						})
 					}),
 				)
@@ -414,4 +512,76 @@ func ioPrioText(p int) string {
 func sized(gtx C, px int) C {
 	gtx.Constraints = layout.Exact(image.Pt(px, px))
 	return gtx
+}
+
+// --- theme controls ---
+
+// choicePills is a row of mutually exclusive options (the theme: System,
+// Light, Dark), styled like the Activity page's filters. It returns the
+// option clicked this frame, or -1.
+func choicePills(th *material.Theme, gtx C, clks []widget.Clickable, names []string, selected int) (D, int) {
+	clicked := -1
+	var children []layout.FlexChild
+	for i := range names {
+		if clks[i].Clicked(gtx) {
+			clicked = i
+		}
+		if i > 0 {
+			children = append(children, layout.Rigid(layout.Spacer{Width: 6}.Layout))
+		}
+		children = append(children, layout.Rigid(func(gtx C) D {
+			active := i == selected
+			return clks[i].Layout(gtx, func(gtx C) D {
+				bg, fg := cBg, cMuted
+				switch {
+				case active:
+					bg, fg = tint(cAccent, cCard, 0.22), cText
+				case clks[i].Hovered():
+					bg = cCardHi
+				}
+				return box(gtx, bg, 16, 0, func(gtx C) D {
+					return layout.Inset{Left: 14, Right: 14, Top: 7, Bottom: 7}.Layout(gtx, func(gtx C) D {
+						l := lbl(th, 13, names[i], fg)
+						if active {
+							l = bold(l)
+						}
+						return l.Layout(gtx)
+					})
+				})
+			})
+		}))
+	}
+	return layout.Flex{Alignment: layout.Middle}.Layout(gtx, children...), clicked
+}
+
+// sunIcon draws a sun (a disc and eight rays) in a square of size dp.
+func sunIcon(gtx C, col color.NRGBA, size unit.Dp) D {
+	s := float32(gtx.Dp(size))
+	c := f32.Pt(s/2, s/2)
+	r := s * 0.2
+	disc := image.Rect(int(c.X-r+0.5), int(c.Y-r+0.5), int(c.X+r+0.5), int(c.Y+r+0.5))
+	paint.FillShape(gtx.Ops, col, clip.Ellipse(disc).Op(gtx.Ops))
+	var p clip.Path
+	p.Begin(gtx.Ops)
+	for i := range 8 {
+		a := float64(i) * math.Pi / 4
+		dx, dy := float32(math.Cos(a)), float32(math.Sin(a))
+		p.MoveTo(f32.Pt(c.X+dx*s*0.32, c.Y+dy*s*0.32))
+		p.LineTo(f32.Pt(c.X+dx*s*0.46, c.Y+dy*s*0.46))
+	}
+	paint.FillShape(gtx.Ops, col, clip.Stroke{Path: p.End(), Width: max(1, s*0.09)}.Op())
+	return D{Size: image.Pt(int(s), int(s))}
+}
+
+// moonIcon draws a crescent moon in a square of size dp, on background bg
+// (the crescent is a disc with a disc of bg over it).
+func moonIcon(gtx C, col, bg color.NRGBA, size unit.Dp) D {
+	s := float32(gtx.Dp(size))
+	circle := func(cx, cy, r float32, c color.NRGBA) {
+		rc := image.Rect(int(cx-r+0.5), int(cy-r+0.5), int(cx+r+0.5), int(cy+r+0.5))
+		paint.FillShape(gtx.Ops, c, clip.Ellipse(rc).Op(gtx.Ops))
+	}
+	circle(s*0.5, s*0.5, s*0.4, col)
+	circle(s*0.72, s*0.32, s*0.33, bg)
+	return D{Size: image.Pt(int(s), int(s))}
 }

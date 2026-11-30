@@ -7,6 +7,7 @@ import (
 	"log"
 	"runtime/debug"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"gioui.org/app"
@@ -43,6 +44,11 @@ type UI struct {
 	balloonPg   page
 	stopSampler context.CancelFunc
 
+	// The window's own goroutine only, apart from hwnd.
+	hwnd        atomic.Uintptr // the native window, once known (for the title bar's theme)
+	themed      bool           // syncTheme has run once
+	themeToggle widget.Clickable
+
 	nav  [pageCount]widget.Clickable
 	logo paint.ImageOp
 
@@ -58,6 +64,7 @@ func newUI(a *trayApp) *UI {
 	u := &UI{a: a, th: newTheme(), balloonPg: pageOverview}
 	u.logo = paint.NewImageOp(trayIcon(96, OverallIdle, false))
 	u.cf.init()
+	watchSystemTheme(u.Invalidate) // "system" theme: follow Windows' app mode as it changes
 	return u
 }
 
@@ -139,12 +146,12 @@ func (u *UI) Invalidate() {
 
 func (u *UI) loop(w *app.Window) {
 	var ops op.Ops
-	var hwnd uintptr
 	styled := false
 	for {
 		switch e := w.Event().(type) {
 		case app.DestroyEvent:
 			u.cf.reset() // before the window is marked gone, so a new one starts clean
+			u.hwnd.Store(0)
 			u.mu.Lock()
 			u.win = nil
 			if u.stopSampler != nil {
@@ -163,26 +170,29 @@ func (u *UI) loop(w *app.Window) {
 			return
 		case app.Win32ViewEvent:
 			if e.HWND != 0 {
-				hwnd = e.HWND
-				go styleNativeWindow(e.HWND) // early, before it is shown; again after the first frame
+				u.syncTheme()
+				u.hwnd.Store(e.HWND)
+				light, caption := paletteLight, cSidebar
+				go styleNativeWindow(e.HWND, light, caption) // early, before it is shown; again after the first frame
 			}
 		case app.FrameEvent:
 			gtx := app.NewContext(&ops, e)
 			u.layout(gtx)
 			e.Frame(gtx.Ops)
 			if !styled {
-				// After the first frame the window is shown, so the dark
-				// title bar takes effect; off the event loop (see
+				// After the first frame the window is shown, so the title
+				// bar's theme takes effect; off the event loop (see
 				// styleNativeWindow). If the view event never arrived, find
 				// the window by process.
 				styled = true
-				h := hwnd
+				h, light, caption := u.hwnd.Load(), paletteLight, cSidebar
 				go func() {
 					if h == 0 {
 						h = ownVisibleWindow()
+						u.hwnd.CompareAndSwap(0, h) // for later theme changes
 					}
 					if h != 0 {
-						styleNativeWindow(h)
+						styleNativeWindow(h, light, caption)
 					}
 				}()
 			}
@@ -247,6 +257,7 @@ func (u *UI) setPage(p page) {
 }
 
 func (u *UI) layout(gtx C) D {
+	u.syncTheme()
 	paint.Fill(gtx.Ops, cBg)
 	snap := u.a.st.Snapshot()
 	for i := range u.nav {
@@ -323,9 +334,52 @@ func (u *UI) sidebar(gtx C, snap Snapshot, pg page) D {
 				return navItem(th, gtx, &u.nav[pageSettings], "Settings", pg == pageSettings, 0, cAmber)
 			}),
 			layout.Flexed(1, layout.Spacer{}.Layout),
+			layout.Rigid(func(gtx C) D { return u.themeQuickToggle(gtx) }),
+			layout.Rigid(layout.Spacer{Height: 8}.Layout),
 			// Engine status
 			layout.Rigid(func(gtx C) D { return u.engineCard(gtx, snap) }),
 		)
+	})
+}
+
+// themeQuickToggle is the sidebar's sun/moon: it switches to the other
+// theme (saved as light or dark; Settings has "System" too).
+func (u *UI) themeQuickToggle(gtx C) D {
+	th := u.th
+	if u.themeToggle.Clicked(gtx) {
+		next := themeLight
+		if paletteLight {
+			next = themeDark
+		}
+		if err := u.a.SetTheme(next); err != nil {
+			log.Println("theme:", err)
+		}
+	}
+	return u.themeToggle.Layout(gtx, func(gtx C) D {
+		bg := cSidebar
+		if u.themeToggle.Hovered() {
+			bg = tint(cCardHi, cSidebar, 0.6)
+		}
+		return boxFull(gtx, bg, 8, 0, func(gtx C) D {
+			return layout.Inset{Left: 12, Right: 10, Top: 7, Bottom: 7}.Layout(gtx, func(gtx C) D {
+				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+					layout.Rigid(func(gtx C) D {
+						if paletteLight {
+							return moonIcon(gtx, cMuted, bg, 16)
+						}
+						return sunIcon(gtx, cMuted, 16)
+					}),
+					layout.Rigid(layout.Spacer{Width: 10}.Layout),
+					layout.Rigid(func(gtx C) D {
+						txt := "Light theme"
+						if paletteLight {
+							txt = "Dark theme"
+						}
+						return lbl(th, 13, txt, cMuted).Layout(gtx)
+					}),
+				)
+			})
+		})
 	})
 }
 
