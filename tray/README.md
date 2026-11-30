@@ -56,14 +56,16 @@ Pause/Resume, Ignore list and Edit on each.
   Add. The name follows the folder's name, the folder ID is generated, and new folders keep the last
   version of files changed or deleted by other devices for 30 days (the trash can), unless Syncthing's
   own folder defaults say otherwise. With an ignore list, the folder starts only after its list is in
-  place, so the first scan already skips what it ignores.
+  place, so the first scan already skips what it ignores. A `.stignore` already in the folder (synced
+  before, or copied from another PC) is kept, and new lines are added at its end.
 - **Edit**: the same page with tabs. *General*: name and how this PC takes part (Send & receive, Send
   only, Receive only, Receive encrypted), each explained. *Sharing*: a box per device. *File
   versioning*: none, trash can (days to keep), simple (copies to keep) or staggered, explained.
   *Ignore list* (below). *Options*: watch for changes, full rescan interval, minimum free disk space,
   ignore permissions, download order; more options (watcher delay, conflict copies to keep) folded
-  away. Saving sends only the settings that changed, so anything the tray doesn't show stays as it
-  was, and a shared device keeps its encryption password.
+  away. Saving sends only the settings that changed, applied to the folder as it is at that
+  moment, so anything the tray doesn't show stays as it was, a device added elsewhere while the page
+  was open stays shared, and a shared device keeps its encryption password.
 - **Stop syncing**: asks first and says plainly that nothing is deleted: the files stay on this PC and
   the other devices keep theirs.
 - **Share requests**: "Office PC wants to share Design assets" with Accept (choose where it goes;

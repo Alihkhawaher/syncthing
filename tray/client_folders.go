@@ -114,6 +114,69 @@ func folderPatch(orig, edited FolderSettings) map[string]any {
 	return p
 }
 
+// rebasePatch is the user's change (orig → edited) applied to the folder as
+// it is now (cur), for a form that stayed open while something else (the
+// web GUI, an introducer) changed the folder. Devices the user ticked or
+// unticked are added to or removed from cur's list, so a device added or
+// removed elsewhere stays as it was left; versioning keeps cur's values for
+// whatever the user did not change. Other settings are sent only if the
+// user changed them.
+func rebasePatch(orig, edited, cur FolderSettings) map[string]any {
+	p := folderPatch(orig, edited)
+	delete(p, "devices")
+	delete(p, "versioning")
+	if !sameDevices(orig.Devices, edited.Devices) {
+		removed := map[string]bool{}
+		for _, d := range orig.Devices {
+			if !edited.sharedWith(d.DeviceID) {
+				removed[d.DeviceID] = true
+			}
+		}
+		var devs []FolderDevice
+		for _, d := range cur.Devices {
+			if !removed[d.DeviceID] {
+				devs = append(devs, d)
+			}
+		}
+		have := FolderSettings{Devices: devs}
+		for _, d := range edited.Devices {
+			if !orig.sharedWith(d.DeviceID) && !have.sharedWith(d.DeviceID) {
+				devs = append(devs, d)
+				have.Devices = devs
+			}
+		}
+		if !sameDevices(cur.Devices, devs) {
+			p["devices"] = devs
+		}
+	}
+	if !sameVersioning(orig.Versioning, edited.Versioning) {
+		v := cur.clone().Versioning
+		if edited.Versioning.Type != orig.Versioning.Type {
+			v.Type = edited.Versioning.Type
+			v.Params = map[string]string{}
+			for k, x := range edited.Versioning.Params {
+				v.Params[k] = x
+			}
+		} else {
+			for k, x := range edited.Versioning.Params {
+				if orig.Versioning.Params[k] != x {
+					v.Params[k] = x
+				}
+			}
+		}
+		if edited.Versioning.FSPath != orig.Versioning.FSPath {
+			v.FSPath = edited.Versioning.FSPath
+		}
+		if edited.Versioning.CleanupIntervalS != orig.Versioning.CleanupIntervalS {
+			v.CleanupIntervalS = edited.Versioning.CleanupIntervalS
+		}
+		if !sameVersioning(cur.Versioning, v) {
+			p["versioning"] = v
+		}
+	}
+	return p
+}
+
 func sameDevices(a, b []FolderDevice) bool {
 	if len(a) != len(b) {
 		return false
@@ -383,6 +446,9 @@ func (c *Client) AcceptPendingFolder(ctx context.Context, p PendingFolder, path 
 	if !isNotFound(err) {
 		return false, err
 	}
+	if strings.TrimSpace(path) == "" {
+		return false, errors.New("choose where the folder should go")
+	}
 	f := base.clone()
 	f.ID, f.Label, f.Path = p.ID, p.Label, path
 	f.Devices = []FolderDevice{{DeviceID: p.Device}}
@@ -393,7 +459,8 @@ func (c *Client) AcceptPendingFolder(ctx context.Context, p PendingFolder, path 
 }
 
 func isNotFound(err error) bool {
-	return err != nil && strings.Contains(err.Error(), "404")
+	// do() reports "<method> <path>: <status>: <body>".
+	return err != nil && strings.Contains(err.Error(), ": 404 Not Found")
 }
 
 var errDemo = errors.New("demo: nothing is saved")

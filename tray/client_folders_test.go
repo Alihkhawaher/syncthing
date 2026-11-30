@@ -64,7 +64,9 @@ func TestEditorUntouchedIsNoChange(t *testing.T) {
 		func(f *FolderSettings) {
 			f.Versioning = Versioning{Type: "simple", Params: map[string]string{"keep": "7", "cleanoutDays": "3"}}
 		},
-		func(f *FolderSettings) { f.Versioning = Versioning{Type: "staggered", Params: map[string]string{"maxAge": "1000"}} },
+		func(f *FolderSettings) {
+			f.Versioning = Versioning{Type: "staggered", Params: map[string]string{"maxAge": "1000"}}
+		},
 		func(f *FolderSettings) { f.Versioning = Versioning{} },
 		func(f *FolderSettings) { f.RescanIntervalS = 90; f.FSWatcherDelayS = 2.5; f.Order = "" },
 		func(f *FolderSettings) { f.MinDiskFree = DiskSize{Value: 1.5, Unit: "GB"}; f.Type = "receiveencrypted" },
@@ -210,5 +212,50 @@ func TestIgnoreFileUnreadable(t *testing.T) {
 	e.reset(`D:\x`, IgnoreFile{Error: "multiple #escape"})
 	if e.dirty() {
 		t.Error("an unreadable list must never count as changed (it would be saved)")
+	}
+}
+
+// A form that stayed open must not undo what changed elsewhere meanwhile.
+func TestRebasePatch(t *testing.T) {
+	orig := FolderSettings{Label: "A", Devices: []FolderDevice{{DeviceID: "ME"}, {DeviceID: "B"}},
+		Versioning: Versioning{Type: "trashcan", Params: map[string]string{"cleanoutDays": "30"}, CleanupIntervalS: 3600}}
+	// Meanwhile: device C added (with a password), versioning cleanup changed.
+	cur := orig.clone()
+	cur.Devices = append(cur.Devices, FolderDevice{DeviceID: "C", EncryptionPassword: "pw"})
+	cur.Versioning.CleanupIntervalS = 7200
+	// The user ticks D, unticks B and keeps 60 days.
+	edited := orig.clone()
+	edited.Devices = []FolderDevice{{DeviceID: "ME"}, {DeviceID: "D"}}
+	edited.Versioning.Params["cleanoutDays"] = "60"
+	p := rebasePatch(orig, edited, cur)
+	devs := p["devices"].([]FolderDevice)
+	want := []FolderDevice{{DeviceID: "ME"}, {DeviceID: "C", EncryptionPassword: "pw"}, {DeviceID: "D"}}
+	if !reflect.DeepEqual(devs, want) {
+		t.Fatalf("devices %+v", devs)
+	}
+	v := p["versioning"].(Versioning)
+	if v.Params["cleanoutDays"] != "60" || v.CleanupIntervalS != 7200 {
+		t.Fatalf("versioning %+v", v)
+	}
+	if _, ok := p["label"]; ok {
+		t.Fatal("label sent though not changed")
+	}
+	// Nothing changed by the user: nothing sent, whatever changed elsewhere.
+	if p := rebasePatch(orig, orig.clone(), cur); len(p) != 0 {
+		t.Fatalf("untouched form sends %v", p)
+	}
+	// The user's change was already made elsewhere: nothing to send.
+	if p := rebasePatch(orig, edited, func() FolderSettings { c := edited.clone(); return c }()); len(p) != 0 {
+		t.Fatalf("already applied: %v", p)
+	}
+}
+
+func TestShadowedException(t *testing.T) {
+	ls := parseIgnoreLines([]string{"/docs", "!/docs/keep.txt", "!/other.txt", "*.txt"})
+	if j := shadowedBy(ls, 1); j != 0 {
+		t.Errorf("exception under /docs: shadowed by %d, want 0", j)
+	}
+	if j := shadowedBy(ls, 2); j != -1 {
+		t.Errorf("exception above *.txt should be fine, got %d", j)
 	}
 }

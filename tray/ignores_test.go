@@ -74,25 +74,28 @@ func TestSplitIgnoreText(t *testing.T) {
 
 func TestDescribePattern(t *testing.T) {
 	cases := map[string]string{
-		"desktop.ini":  "Anything named “desktop.ini”, anywhere",
-		"node_modules": "Anything named “node_modules”, anywhere",
-		"*.tmp":        "Anything ending in “.tmp”, anywhere",
-		"~$*":          "Anything starting with “~$”, anywhere",
-		"*cache*":      "Anything with “cache” in its name, anywhere",
-		"/build":       "“build” at the top of this folder",
-		"/build/**":    "Everything under “/build”",
-		"/build/":      "Everything under “/build”",
-		"build/":       "Everything inside folders named “build”, anywhere",
-		"*":            "Everything",
-		"**":           "Everything",
-		"/*":           "Everything at the top of this folder",
-		"docs/*.pdf":   "Anything ending in “.pdf” in a “docs” folder, anywhere",
-		"/docs/*.pdf":  "Anything ending in “.pdf” in “/docs”",
-		"/a/b.txt":     "Only “/a/b.txt”",
-		"a/b":          "“a/b”, anywhere",
-		`\docs\old`:    "Only “/docs/old”",
-		"**/logs":      "Anything named “logs”, anywhere",
-		"*.[ch]":       "Names like “*.[ch]”, anywhere",
+		"desktop.ini":       "Anything named “desktop.ini”, anywhere",
+		"node_modules":      "Anything named “node_modules”, anywhere",
+		"*.tmp":             "Anything ending in “.tmp”, anywhere",
+		"~$*":               "Anything starting with “~$”, anywhere",
+		"*cache*":           "Anything with “cache” in its name, anywhere",
+		"/build":            "“build” at the top of this folder",
+		"/build/**":         "Everything under “/build”",
+		"/build/":           "Everything under “/build”",
+		"build/":            "Everything inside folders named “build”, anywhere",
+		"*":                 "Everything",
+		"**":                "Everything",
+		"/*":                "Everything",
+		"/**/logs":          "Anything named “logs” in any subfolder (not at the top)",
+		"/a/weird|[1|].txt": "Only “/a/weird[1].txt”",
+		"x|*y":              "Anything named “x*y”, anywhere",
+		"docs/*.pdf":        "Anything ending in “.pdf” in a “docs” folder, anywhere",
+		"/docs/*.pdf":       "Anything ending in “.pdf” in “/docs”",
+		"/a/b.txt":          "Only “/a/b.txt”",
+		"a/b":               "“a/b”, anywhere",
+		`\docs\old`:         "Only “/docs/old”",
+		"**/logs":           "Anything named “logs”, anywhere",
+		"*.[ch]":            "Names like “*.[ch]”, anywhere",
 	}
 	for in, want := range cases {
 		if got := describePattern(in); got != want {
@@ -225,5 +228,35 @@ func TestPatternForPick(t *testing.T) {
 	}
 	if _, ign := matchIgnore(ls, "x/!important"); !ign {
 		t.Error("escaped ! name does not match")
+	}
+}
+
+func TestListProblemsEscape(t *testing.T) {
+	ok := parseIgnoreLines([]string{"// c", "#escape=|", "*.tmp"})
+	if p := listProblems(ok); len(p) != 0 {
+		t.Fatalf("unexpected %v", p)
+	}
+	cases := [][]string{
+		{"*.tmp", "#escape=|"},     // after a pattern
+		{"#escape=|", "#escape=x"}, // twice
+		{"#escape=ab"},             // more than one character
+		{"#escapeX=|"},             // malformed
+	}
+	for _, c := range cases {
+		if p := listProblems(parseIgnoreLines(c)); len(p) == 0 {
+			t.Errorf("%q: expected a problem", c)
+		}
+	}
+	if escapeCharOf(parseIgnoreLines([]string{"#escapeX=+"})) != '|' {
+		t.Error("malformed #escape changed the escape character")
+	}
+}
+
+func TestFlagsEditable(t *testing.T) {
+	if parseIgnoreLine("!!foo").flagsEditable() || parseIgnoreLine("(?i)!(?i)x").flagsEditable() {
+		t.Error("a pattern starting with a prefix token must not be toggled")
+	}
+	if !parseIgnoreLine("(?d)*.tmp").flagsEditable() {
+		t.Error("ordinary pattern should be toggleable")
 	}
 }

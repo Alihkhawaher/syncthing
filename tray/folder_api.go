@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -15,7 +16,7 @@ import (
 type folderAPI interface {
 	Settings(ctx context.Context, id string) (FolderSettings, error)
 	Defaults(ctx context.Context) (f FolderSettings, ignores []string, home string, err error)
-	Add(ctx context.Context, f FolderSettings, ignores []string) error
+	Add(ctx context.Context, f FolderSettings, ignores []string) (note string, err error)
 	Patch(ctx context.Context, id string, patch map[string]any) error
 	Remove(ctx context.Context, id string) error
 	Stats(ctx context.Context) (map[string]FolderStats, error)
@@ -62,29 +63,66 @@ func (l liveFolders) Defaults(ctx context.Context) (FolderSettings, []string, st
 	return f, ign, home, nil
 }
 
+// partialAddError: the folder was added but something after that failed;
+// the message says what state it is in.
+type partialAddError struct{ msg string }
+
+func (e *partialAddError) Error() string { return e.msg }
+
 // Add adds the folder. With an ignore list, the folder is added paused,
 // gets its list, and only then starts, so its first scan already skips what
-// the list ignores.
-func (l liveFolders) Add(ctx context.Context, f FolderSettings, ignores []string) error {
+// the list ignores. A .stignore already in the folder (a folder synced
+// before, or copied from another PC) is never replaced: the new lines are
+// added to it. The note says what happened to an existing list.
+func (l liveFolders) Add(ctx context.Context, f FolderSettings, ignores []string) (string, error) {
 	c, err := l.c()
 	if err != nil {
-		return err
+		return "", err
 	}
-	if len(ignoreLinesText(parseIgnoreLines(ignores))) == 0 {
-		return c.AddFolder(ctx, f)
+	want := normIgnore(ignores)
+	if len(want) == 0 {
+		return "", c.AddFolder(ctx, f)
+	}
+	name := f.Label
+	if name == "" {
+		name = f.ID
 	}
 	wantPaused := f.Paused
 	f.Paused = true
 	if err := c.AddFolder(ctx, f); err != nil {
-		return err
+		return "", err
 	}
-	if _, err := c.SetIgnores(ctx, f.ID, ignores); err != nil {
-		return errors.New("the folder was added but is paused, because its ignore list could not be saved: " + err.Error())
+	partial := func(what string, err error) error {
+		return &partialAddError{"“" + name + "” was added but is paused: " + what + " (" + err.Error() + "). Open its Ignore list, then click Resume."}
+	}
+	note := ""
+	cur, err := c.Ignores(ctx, f.ID)
+	switch {
+	case err != nil:
+		return "", partial("its ignore list could not be checked", err)
+	case cur.Unreadable():
+		note = "The folder already has an ignore file Syncthing can't read; it was left as it is (see its Ignore list)."
+	case len(normIgnore(cur.Lines)) > 0:
+		merged, n := addIgnoreLines(parseIgnoreLines(cur.Lines), want)
+		if n > 0 {
+			if _, err := c.SetIgnores(ctx, f.ID, ignoreLinesText(merged)); err != nil {
+				return "", partial("its ignore list could not be saved", err)
+			}
+			note = fmt.Sprintf("The folder already had an ignore list; it was kept and your %d new line(s) were added at its end.", n)
+		} else {
+			note = "The folder already had an ignore list; it was kept."
+		}
+	default:
+		if _, err := c.SetIgnores(ctx, f.ID, ignores); err != nil {
+			return "", partial("its ignore list could not be saved", err)
+		}
 	}
 	if !wantPaused {
-		return c.PatchFolder(ctx, f.ID, map[string]any{"paused": false})
+		if err := c.PatchFolder(ctx, f.ID, map[string]any{"paused": false}); err != nil {
+			return "", &partialAddError{"“" + name + "” was added but is still paused (" + err.Error() + "). Click Resume on it."}
+		}
 	}
-	return nil
+	return note, nil
 }
 
 func (l liveFolders) Patch(ctx context.Context, id string, patch map[string]any) error {

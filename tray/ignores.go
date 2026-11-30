@@ -102,6 +102,13 @@ func (l ignoreLine) build() string {
 	return b.String()
 }
 
+// flagsEditable tells whether the flags can be switched without changing
+// what the pattern means: a pattern that itself starts with "!" or "(?"
+// (as in "!!x") would read differently once rebuilt.
+func (l ignoreLine) flagsEditable() bool {
+	return l.Kind == ignPattern && !strings.HasPrefix(l.Pattern, "!") && !strings.HasPrefix(l.Pattern, "(?")
+}
+
 // withFlags returns the line with new flags; Raw is rebuilt only when they
 // differ.
 func (l ignoreLine) withFlags(exclude, fold, del bool) ignoreLine {
@@ -237,14 +244,50 @@ func compileIgnoreLine(l ignoreLine, esc rune) (compiledIgnore, error) {
 func escapeCharOf(ls []ignoreLine) rune {
 	for _, l := range ls {
 		if l.Kind == ignEscape {
-			_, v, ok := strings.Cut(strings.TrimSpace(strings.TrimPrefix(l.Raw, "#escape")), "=")
-			v = strings.TrimSpace(v)
-			if ok && len([]rune(v)) == 1 {
-				return []rune(v)[0]
+			if r, ok := parseEscapeLine(l.Raw); ok {
+				return r
 			}
 		}
 	}
 	return '|'
+}
+
+// parseEscapeLine reads "#escape=<c>" exactly as Syncthing does.
+func parseEscapeLine(raw string) (rune, bool) {
+	before, v, ok := strings.Cut(strings.TrimSpace(strings.TrimPrefix(raw, "#escape")), "=")
+	v = strings.TrimSpace(v)
+	if !ok || before != "" || len([]rune(v)) != 1 {
+		return 0, false
+	}
+	return []rune(v)[0], true
+}
+
+// listProblems returns, per line index, what Syncthing would refuse. Some
+// problems depend on the whole list: Syncthing rejects the whole file when
+// an #escape line is malformed, repeated or comes after a pattern.
+func listProblems(ls []ignoreLine) map[int]string {
+	esc := escapeCharOf(ls)
+	out := map[int]string{}
+	seenPattern, seenEscape := false, false
+	for i, l := range ls {
+		if p := lineProblem(l, esc); p != "" {
+			out[i] = p
+		}
+		switch l.Kind {
+		case ignPattern, ignInclude:
+			seenPattern = true
+		case ignEscape:
+			if _, ok := parseEscapeLine(l.Raw); !ok {
+				out[i] = "write it as #escape=<one character>"
+			} else if seenEscape {
+				out[i] = "only one #escape line is allowed"
+			} else if seenPattern {
+				out[i] = "#escape must come before every pattern"
+			}
+			seenEscape = true
+		}
+	}
+	return out
 }
 
 // lineProblem returns what is wrong with a line, or "".
@@ -298,7 +341,36 @@ func matchIgnore(ls []ignoreLine, p string) (int, bool) {
 
 const globChars = "*?[{"
 
-func hasGlob(s string) bool { return strings.ContainsAny(s, globChars) }
+// hasGlob tells whether s has a wildcard that is not escaped (with |).
+func hasGlob(s string) bool {
+	esc := false
+	for _, r := range s {
+		switch {
+		case esc:
+			esc = false
+		case r == '|':
+			esc = true
+		case strings.ContainsRune(globChars, r):
+			return true
+		}
+	}
+	return false
+}
+
+// literal drops the escape characters from a pattern without wildcards.
+func literal(s string) string {
+	var b strings.Builder
+	esc := false
+	for _, r := range s {
+		if r == '|' && !esc {
+			esc = true
+			continue
+		}
+		esc = false
+		b.WriteRune(r)
+	}
+	return b.String()
+}
 
 // describeName says what a single name pattern (no "/") matches.
 func describeName(n string) string {
@@ -306,9 +378,9 @@ func describeName(n string) string {
 	case n == "*" || n == "**":
 		return "everything"
 	case !hasGlob(n):
-		return "anything named “" + n + "”"
+		return "anything named “" + literal(n) + "”"
 	case strings.HasPrefix(n, "*.") && !hasGlob(n[1:]):
-		return "anything ending in “" + n[1:] + "”"
+		return "anything ending in “" + literal(n[1:]) + "”"
 	case strings.HasPrefix(n, "*") && strings.HasSuffix(n, "*") && len(n) > 2 && !hasGlob(n[1:len(n)-1]):
 		return "anything with “" + n[1:len(n)-1] + "” in its name"
 	case strings.HasSuffix(n, "*") && !hasGlob(n[:len(n)-1]):
@@ -337,14 +409,14 @@ func describePattern(p string) string {
 		body, inside = strings.TrimSuffix(body, "/"), true
 	}
 	if body == "" || body == "**" || body == "*" {
-		if rooted && body == "*" && !inside {
-			return "Everything at the top of this folder"
-		}
 		return "Everything"
 	}
 	where := ", anywhere"
 	if rooted && !anyDepth {
 		where = " at the top of this folder"
+	}
+	if rooted && anyDepth {
+		where = " in any subfolder (not at the top)"
 	}
 	if strings.Contains(body, "/") {
 		// A path: say it as a path.
@@ -363,9 +435,9 @@ func describePattern(p string) string {
 		}
 		if !hasGlob(body) {
 			if rooted {
-				return "Only “" + shown + "”"
+				return "Only “" + literal(shown) + "”"
 			}
-			return "“" + shown + "”, anywhere"
+			return "“" + literal(shown) + "”, anywhere"
 		}
 		dir, name := path.Split(body)
 		if !hasGlob(dir) {
@@ -390,7 +462,7 @@ func describePattern(p string) string {
 		return "Everything inside folders like “" + body + "”" + where
 	}
 	if rooted && !anyDepth && !hasGlob(body) {
-		return "“" + body + "”" + where
+		return "“" + literal(body) + "”" + where
 	}
 	return capitalize(describeName(body)) + where
 }
@@ -474,7 +546,7 @@ var ignorePresets = []ignorePreset{
 		Lines: []ignorePresetLine{
 			{Line: "(?d)node_modules"},
 			{Line: "(?d).venv"},
-			{Line: "(?d)venv"},
+			{Line: "venv"},
 			{Line: "(?d)__pycache__"},
 			{Line: "(?d).pytest_cache"},
 			{Line: "(?d).mypy_cache"},
@@ -484,10 +556,10 @@ var ignorePresets = []ignorePreset{
 		Name:  "Build output",
 		About: "Folders compilers write their results to.",
 		Lines: []ignorePresetLine{
-			{Line: "(?d)build"},
-			{Line: "(?d)target"},
-			{Line: "(?d)obj"},
-			{Line: "(?d)bin", Off: true, Note: "also matches “bin” folders with scripts or programs you may want synced"},
+			{Line: "build"},
+			{Line: "target"},
+			{Line: "obj"},
+			{Line: "bin", Off: true, Note: "also matches “bin” folders with scripts or programs you may want synced"},
 		},
 	},
 	{
@@ -581,4 +653,20 @@ func escapeGlob(s string, esc rune) string {
 		b.WriteRune(r)
 	}
 	return b.String()
+}
+
+// shadowedBy tells, for an exception at index i whose pattern is a plain
+// name or path, which earlier line already decides that path (so the
+// exception never applies); -1 if none or if it can't tell (wildcards).
+func shadowedBy(ls []ignoreLine, i int) int {
+	l := ls[i]
+	if l.Kind != ignPattern || !l.Exclude || hasGlob(l.Pattern) {
+		return -1
+	}
+	p := strings.TrimSuffix(strings.TrimSuffix(strings.TrimPrefix(strings.ReplaceAll(l.Pattern, `\`, "/"), "/"), "/**"), "/")
+	if p == "" || strings.HasPrefix(p, "**/") {
+		return -1
+	}
+	j, _ := matchIgnore(ls[:i], literal(p))
+	return j
 }

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"gioui.org/layout"
+	"gioui.org/op"
 	"gioui.org/widget"
 )
 
@@ -177,7 +179,7 @@ func (e *folderEditor) fill(f FolderSettings, ignores IgnoreFile) {
 	if e.order == "" {
 		e.order = "random"
 	}
-	e.ign.reset(f.Path, ignores)
+	e.ign.reset(expandTilde(f.Path, e.home), ignores)
 }
 
 // build returns the folder as the form now describes it, and what stops it
@@ -196,7 +198,7 @@ func (e *folderEditor) build(snap Snapshot) (FolderSettings, []string) {
 			probs = append(probs, `Use a full path, like D:\Documents (General).`)
 		}
 		for _, x := range snap.Folders {
-			if f.Path != "" && cleanPath(expandTilde(f.Path, e.home)) == cleanPath(x.Path) {
+			if f.Path != "" && cleanPath(expandTilde(f.Path, e.home)) == cleanPath(expandTilde(x.Path, e.home)) {
 				probs = append(probs, "This path is already synced as “"+x.Name()+"”.")
 			}
 			if x.ID == f.ID {
@@ -302,8 +304,10 @@ func (e *folderEditor) build(snap Snapshot) (FolderSettings, []string) {
 	if e.orig.Order == "" && e.order == "random" {
 		f.Order = ""
 	}
-	for _, p := range e.ign.problems() {
-		probs = append(probs, "Ignore list "+p+".")
+	if e.ign.dirty() && e.typ != "receiveencrypted" {
+		for _, p := range e.ign.problems() {
+			probs = append(probs, "Ignore list "+p+".")
+		}
 	}
 	return f, probs
 }
@@ -331,6 +335,7 @@ func (p *foldersPage) editorLayout(gtx C, u *UI, snap Snapshot) D {
 			e.discardOpen = true
 		} else {
 			p.ed = nil
+			gtx.Execute(op.InvalidateCmd{})
 			return D{}
 		}
 	}
@@ -339,6 +344,7 @@ func (p *foldersPage) editorLayout(gtx C, u *UI, snap Snapshot) D {
 	}
 	if e.discardOK.Clicked(gtx) {
 		p.ed = nil
+		gtx.Execute(op.InvalidateCmd{})
 		return D{}
 	}
 	for i := range e.tabs {
@@ -366,7 +372,8 @@ func (p *foldersPage) editorLayout(gtx C, u *UI, snap Snapshot) D {
 		p.demoHook = nil
 	}
 	e.update(gtx, u, snap, post)
-	if p.ed == nil {
+	if p.ed != e {
+		gtx.Execute(op.InvalidateCmd{})
 		return D{}
 	}
 	f, probs := e.build(snap)
@@ -432,7 +439,13 @@ func (p *foldersPage) editorLayout(gtx C, u *UI, snap Snapshot) D {
 	case tabVersions:
 		items = append(items, e.versionsTab(u)...)
 	case tabIgnores:
-		items = append(items, e.ign.items(u)...)
+		if e.typ == "receiveencrypted" {
+			items = append(items, func(gtx C) D {
+				return note(th, gtx, cMuted, "An encrypted copy has no ignore list: it keeps everything the other device sends, and can't see the names of the files.")
+			})
+		} else {
+			items = append(items, e.ign.items(u)...)
+		}
 	case tabOptions:
 		items = append(items, e.optionsTab(u)...)
 	}
@@ -440,7 +453,9 @@ func (p *foldersPage) editorLayout(gtx C, u *UI, snap Snapshot) D {
 	dims := e.list.Layout(gtx, len(items), func(gtx C, i int) D { return items[i](gtx) })
 
 	// Dialogs, last so they are drawn on top.
-	e.ign.dialogs(gtx, th)
+	if e.typ != "receiveencrypted" {
+		e.ign.dialogs(gtx, th)
+	}
 	if e.removeOpen {
 		e.removeDialog(gtx, u, f)
 	}
@@ -465,7 +480,9 @@ func (p *foldersPage) editorLayout(gtx C, u *UI, snap Snapshot) D {
 func (e *folderEditor) update(gtx C, u *UI, snap Snapshot, post func(func())) {
 	p := &u.fo
 	api := p.api(u)
-	e.ign.update(gtx, u, post)
+	if e.typ != "receiveencrypted" {
+		e.ign.update(gtx, u, post)
+	}
 
 	// A new folder's label follows its path until the user types one.
 	if e.isNew {
@@ -502,10 +519,10 @@ func (e *folderEditor) update(gtx C, u *UI, snap Snapshot, post func(func())) {
 		}()
 	}
 	if e.openDir.Clicked(gtx) {
-		go openPath(e.orig.Path)
+		go openPath(expandTilde(e.orig.Path, e.home))
 	}
 	for i := range e.typClk {
-		if e.typClk[i].Clicked(gtx) {
+		if e.typClk[i].Clicked(gtx) && e.typeEnabled(folderTypes[i].key) {
 			e.typ = folderTypes[i].key
 		}
 	}
@@ -549,7 +566,9 @@ func (e *folderEditor) update(gtx C, u *UI, snap Snapshot, post func(func())) {
 					e.msg, e.msgErr = "Could not stop syncing: "+err.Error(), true
 					return
 				}
-				p.ed = nil
+				if p.ed == e {
+					p.ed = nil
+				}
 				p.setMsg("Stopped syncing “"+name+"”. Its files are still in "+path+"; nothing was deleted.", false)
 			})
 		}()
@@ -595,17 +614,31 @@ func (e *folderEditor) doSave(u *UI, snap Snapshot, force bool) {
 	}
 	e.saving = true
 	e.msg, e.msgErr = "Saving…", false
-	ignDirty := e.ign.dirty()
+	encrypted := f.Type == "receiveencrypted" // has no ignore list
+	ignDirty := e.ign.dirty() && !encrypted
 	ignLines := e.ign.current()
 	loaded := e.ign.loaded
+	textMode := e.ign.textMode
 	if e.isNew {
 		f.Path = expandTilde(f.Path, e.home)
+		if encrypted {
+			ignLines = nil
+		}
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 			defer cancel()
-			err := api.Add(ctx, f, ignLines)
+			note, err := api.Add(ctx, f, ignLines)
 			post(func() {
 				e.saving = false
+				var partial *partialAddError
+				if errors.As(err, &partial) {
+					// The folder exists now: the add form is done.
+					if p.ed == e {
+						p.ed = nil
+					}
+					p.setMsg(partial.Error(), true)
+					return
+				}
 				if err != nil {
 					e.msg, e.msgErr = "Could not add the folder: "+err.Error(), true
 					return
@@ -614,12 +647,17 @@ func (e *folderEditor) doSave(u *UI, snap Snapshot, force bool) {
 				if name == "" {
 					name = f.ID
 				}
-				p.ed = nil
+				if p.ed == e {
+					p.ed = nil
+				}
 				msg := "Added “" + name + "”. Syncthing is scanning it now."
 				if len(f.Devices) <= 1 {
 					msg += " It isn't shared with any device yet: use Edit › Sharing when you are ready."
 				} else {
 					msg += " The other devices will be asked to accept it."
+				}
+				if note != "" {
+					msg += " " + note
 				}
 				p.setMsg(msg, false)
 				p.statsAt = time.Time{}
@@ -628,13 +666,18 @@ func (e *folderEditor) doSave(u *UI, snap Snapshot, force bool) {
 		return
 	}
 	orig := e.orig
-	patch := folderPatch(orig, f)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
-		var err error
-		if len(patch) > 0 {
-			err = api.Patch(ctx, orig.ID, patch)
+		// Apply the user's change to the folder as it is now, so a change
+		// made elsewhere while the form was open is kept.
+		var patch map[string]any
+		cur, err := api.Settings(ctx, orig.ID)
+		if err == nil {
+			patch = rebasePatch(orig, f, cur)
+			if len(patch) > 0 {
+				err = api.Patch(ctx, orig.ID, patch)
+			}
 		}
 		var saved *IgnoreFile
 		conflict := false
@@ -657,23 +700,24 @@ func (e *folderEditor) doSave(u *UI, snap Snapshot, force bool) {
 		}
 		fresh, ferr := api.Settings(ctx, orig.ID)
 		post(func() {
+			if p.ed != e {
+				return // the user has left this editor
+			}
 			e.saving = false
 			if ferr == nil && err == nil {
-				ig := IgnoreFile{Lines: e.ign.current()}
+				ig := IgnoreFile{Lines: loaded, Error: e.ign.loadErr}
 				if saved != nil {
 					ig = *saved
-				} else if !ignDirty {
-					ig = IgnoreFile{Lines: e.ign.loaded, Error: e.ign.loadErr}
 				}
-				tab, ignMode := e.tab, e.ign.textMode
-				keepIgn := conflict // keep the user's unsaved ignore edits
-				lines := e.ign.lines
+				tab := e.tab
 				e.fill(fresh, ig)
 				e.tab = tab
-				if keepIgn {
-					e.ign.lines = lines
-					e.ign.loaded = loaded
-				} else if ignMode {
+				if conflict {
+					// Keep the user's unsaved list (from the text box in
+					// text mode) for "Save mine over it".
+					e.ign.lines = parseIgnoreLines(ignLines)
+				}
+				if textMode {
 					e.ign.toText()
 				}
 			}
@@ -681,7 +725,7 @@ func (e *folderEditor) doSave(u *UI, snap Snapshot, force bool) {
 			case err != nil:
 				e.msg, e.msgErr = "Could not save: "+err.Error(), true
 				if len(patch) > 0 && ignDirty {
-					e.msg += " (Settings other than the ignore list may have been saved.)"
+					e.msg += " (The other settings were saved.)"
 				}
 			case conflict:
 				e.conflictOpen = true
@@ -722,6 +766,12 @@ func (e *folderEditor) removeDialog(gtx C, u *UI, f FolderSettings) {
 	)
 }
 
+// typeEnabled: Syncthing can't turn an existing folder into an encrypted
+// copy or back.
+func (e *folderEditor) typeEnabled(key string) bool {
+	return e.isNew || (key == "receiveencrypted") == (e.orig.Type == "receiveencrypted")
+}
+
 func (e *folderEditor) generalTab(u *UI, snap Snapshot) []layout.Widget {
 	th := u.th
 	items := []layout.Widget{
@@ -749,15 +799,16 @@ func (e *folderEditor) generalTab(u *UI, snap Snapshot) []layout.Widget {
 						if !e.isNew {
 							return D{}
 						}
-						path := strings.TrimSpace(e.path.Text())
+						path := expandTilde(strings.TrimSpace(e.path.Text()), e.home)
 						if path == "" {
 							return D{}
 						}
 						var warn []string
 						for _, x := range snap.Folders {
-							if pathInside(path, x.Path) && cleanPath(path) != cleanPath(x.Path) {
+							xp := expandTilde(x.Path, e.home)
+							if pathInside(path, xp) && cleanPath(path) != cleanPath(xp) {
 								warn = append(warn, "It is inside the synced folder “"+x.Name()+"”, so those files would be synced twice.")
-							} else if pathInside(x.Path, path) && cleanPath(path) != cleanPath(x.Path) {
+							} else if pathInside(xp, path) && cleanPath(path) != cleanPath(xp) {
 								warn = append(warn, "The synced folder “"+x.Name()+"” is inside it, so those files would be synced twice.")
 							}
 						}
@@ -790,12 +841,7 @@ func (e *folderEditor) generalTab(u *UI, snap Snapshot) []layout.Widget {
 				ch := make([]layout.FlexChild, 0, len(folderTypes))
 				for i, t := range folderTypes {
 					i, t := i, t
-					enabled := true
-					if !e.isNew {
-						// Syncthing can't turn an existing folder into an
-						// encrypted copy or back.
-						enabled = (t.key == "receiveencrypted") == (e.orig.Type == "receiveencrypted")
-					}
+					enabled := e.typeEnabled(t.key)
 					ch = append(ch, layout.Rigid(func(gtx C) D {
 						return choiceRow(th, gtx, &e.typClk[i], e.typ == t.key, enabled, t.title, t.sub)
 					}))

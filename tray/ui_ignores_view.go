@@ -46,7 +46,7 @@ func (e *ignoreEditor) items(u *UI) []layout.Widget {
 	if e.loadErr != "" {
 		items = append(items, func(gtx C) D {
 			return layout.Inset{Top: 8}.Layout(gtx, func(gtx C) D {
-				return note(th, gtx, cRed, "Syncthing can't use this list as it is: "+e.loadErr+". Fix or remove the line marked in red, then save.")
+				return note(th, gtx, cRed, "Syncthing can't use this list as it is: "+e.loadErr+". Fix the line marked in red (or the #include file it names), then save.")
 			})
 		})
 	}
@@ -93,6 +93,7 @@ func (e *ignoreEditor) items(u *UI) []layout.Widget {
 		})
 	}
 	esc := escapeCharOf(e.lines)
+	probs := listProblems(e.lines)
 	for k, i := range vis {
 		k, i := k, i
 		items = append(items, func(gtx C) D {
@@ -100,7 +101,7 @@ func (e *ignoreEditor) items(u *UI) []layout.Widget {
 				return D{}
 			}
 			return layout.Inset{Bottom: 6}.Layout(gtx, func(gtx C) D {
-				return e.row(th, gtx, i, k, len(vis), esc)
+				return e.row(th, gtx, i, k, len(vis), esc, probs[i])
 			})
 		})
 	}
@@ -172,7 +173,7 @@ func (e *ignoreEditor) addBar(th *material.Theme, gtx C) D {
 						return layout.Inset{Top: 6}.Layout(gtx, lbl(th, 12, "Or pick what to ignore:", cFaint).Layout)
 					}
 					l := parseIgnoreLine(typed)
-					if p := lineProblem(l, escapeCharOf(e.lines)); p != "" {
+					if p := lineProblem(l, escapeCharOf(e.effLines())); p != "" {
 						return layout.Inset{Top: 6}.Layout(gtx, lbl(th, 12, p, cRed).Layout)
 					}
 					txt := describeIgnoreLine(l)
@@ -212,14 +213,17 @@ func (e *ignoreEditor) tester(th *material.Theme, gtx C) D {
 				if p == "" {
 					return D{}
 				}
-				ls := e.lines
-				if e.textMode {
-					ls = parseIgnoreLines(splitIgnoreText(e.text.Text()))
-				}
+				ls := e.effLines()
 				i, ign := matchIgnore(ls, p)
+				incl := ""
+				for _, l := range ls {
+					if l.Kind == ignInclude {
+						incl = " (lines from #include files are not checked)"
+					}
+				}
 				switch {
 				case i < 0:
-					return oneLine(lbl(th, 13, "✓ Synced: no line matches it", cGreen)).Layout(gtx)
+					return oneLine(lbl(th, 13, "✓ Synced: no line matches it"+incl, cGreen)).Layout(gtx)
 				case ign:
 					return oneLine(lbl(th, 13, fmt.Sprintf("✕ Ignored by line %d: %s", i+1, ls[i].Raw), cAmber)).Layout(gtx)
 				}
@@ -230,10 +234,9 @@ func (e *ignoreEditor) tester(th *material.Theme, gtx C) D {
 }
 
 // row draws line i (k-th of n shown).
-func (e *ignoreEditor) row(th *material.Theme, gtx C, i, k, n int, esc rune) D {
+func (e *ignoreEditor) row(th *material.Theme, gtx C, i, k, n int, esc rune, problem string) D {
 	l := e.lines[i]
 	r := &e.rows[i]
-	problem := lineProblem(l, esc)
 	bg := cCard
 	if problem != "" {
 		bg = cDelBg
@@ -245,9 +248,9 @@ func (e *ignoreEditor) row(th *material.Theme, gtx C, i, k, n int, esc rune) D {
 					gtx.Constraints.Min.X = gtx.Dp(26)
 					return lbl(th, 12, fmt.Sprint(i+1), cFaint).Layout(gtx)
 				}),
-				layout.Flexed(1, func(gtx C) D { return e.rowText(th, gtx, l, problem) }),
+				layout.Flexed(1, func(gtx C) D { return e.rowText(th, gtx, i, l, problem) }),
 				layout.Rigid(func(gtx C) D {
-					if l.Kind != ignPattern {
+					if !l.flagsEditable() {
 						return D{}
 					}
 					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
@@ -267,7 +270,7 @@ func (e *ignoreEditor) row(th *material.Theme, gtx C, i, k, n int, esc rune) D {
 	})
 }
 
-func (e *ignoreEditor) rowText(th *material.Theme, gtx C, l ignoreLine, problem string) D {
+func (e *ignoreEditor) rowText(th *material.Theme, gtx C, i int, l ignoreLine, problem string) D {
 	switch l.Kind {
 	case ignComment:
 		l2 := lbl(th, 13, "// "+l.CommentText(), cFaint)
@@ -286,7 +289,14 @@ func (e *ignoreEditor) rowText(th *material.Theme, gtx C, l ignoreLine, problem 
 			raw.Font.Typeface = monoFont
 			notes := ignoreLineNotes(l)
 			if l.Exclude {
-				notes = append(notes, "Syncthing looks inside ignored folders to find files to keep, so scans take longer")
+				if j := shadowedBy(e.lines, i); j >= 0 {
+					notes = append(notes, fmt.Sprintf("has no effect: line %d above already decides it; move this line above it", j+1))
+				} else {
+					notes = append(notes, "Syncthing looks inside ignored folders to find files to keep, so scans take longer")
+				}
+			}
+			if l.Kind == ignPattern && !l.flagsEditable() {
+				notes = append(notes, "starts with ! or (?: change it in Text mode")
 			}
 			return layout.Flex{Alignment: layout.Baseline}.Layout(gtx,
 				layout.Rigid(raw.Layout),
@@ -412,7 +422,7 @@ func (e *ignoreEditor) presetDialog(gtx C, th *material.Theme) {
 		gtx.Constraints.Max.Y = gtx.Constraints.Max.Y - gtx.Dp(140)
 		return ps.list.Layout(gtx, len(ignorePresets)+1, func(gtx C, i int) D {
 			if i == 0 {
-				return layout.Inset{Bottom: 10}.Layout(gtx, lbl(th, 13, "Tick the lines you want; lines already in the list are skipped. Each line is added at the end. “May delete” is on so these never block removing a folder.", cMuted).Layout)
+				return layout.Inset{Bottom: 10}.Layout(gtx, lbl(th, 13, "Tick the lines you want; lines already in the list are skipped. Each line is added at the end. “May delete” is on only for leftovers that are always safe to lose (caches, Office lock files): when their folder is deleted on another device, they are deleted here too instead of keeping it.", cMuted).Layout)
 			}
 			pi := i - 1
 			p := ignorePresets[pi]

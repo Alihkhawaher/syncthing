@@ -127,8 +127,8 @@ func (d *demoFolders) Defaults(ctx context.Context) (FolderSettings, []string, s
 	}, nil, `C:\Users\Sam`, nil
 }
 
-func (d *demoFolders) Add(ctx context.Context, f FolderSettings, ignores []string) error {
-	return errDemo
+func (d *demoFolders) Add(ctx context.Context, f FolderSettings, ignores []string) (string, error) {
+	return "", errDemo
 }
 
 func (d *demoFolders) Patch(ctx context.Context, id string, patch map[string]any) error {

@@ -30,23 +30,24 @@ var (
 )
 
 const (
-	fosNoChangeDir       = 0x8
-	fosPickFolders       = 0x20
-	fosForceFileSystem   = 0x40
-	fosPathMustExist     = 0x800
-	fosFileMustExist     = 0x1000
-	sigdnFileSysPath     = 0x80058000
-	clsctxInprocServer   = 0x1
-	hrCancelled          = 0x800704C7
-	vtShow               = 3
-	vtSetOptions         = 9
-	vtGetOptions         = 10
-	vtSetFolder          = 12
-	vtSetTitle           = 17
-	vtSetOkButtonLabel   = 18
-	vtGetResult          = 20
-	vtRelease            = 2
-	vtItemGetDisplayName = 5
+	fosNoChangeDir        = 0x8
+	fosPickFolders        = 0x20
+	fosForceFileSystem    = 0x40
+	fosPathMustExist      = 0x800
+	fosNoDereferenceLinks = 0x100000
+	fosFileMustExist      = 0x1000
+	sigdnFileSysPath      = 0x80058000
+	clsctxInprocServer    = 0x1
+	hrCancelled           = 0x800704C7
+	vtShow                = 3
+	vtSetOptions          = 9
+	vtGetOptions          = 10
+	vtSetFolder           = 12
+	vtSetTitle            = 17
+	vtSetOkButtonLabel    = 18
+	vtGetResult           = 20
+	vtRelease             = 2
+	vtItemGetDisplayName  = 5
 )
 
 var errPickCancelled = errors.New("cancelled")
@@ -57,6 +58,10 @@ var pickerBusy sync.Mutex
 // comObj is a COM interface pointer: its first word points to the vtable.
 type comObj struct{ vtbl *[64]uintptr }
 
+// call invokes vtable entry i. Pointer arguments converted to uintptr at
+// the call site are kept alive and off the movable stack for the call.
+//
+//go:uintptrescapes
 func (o *comObj) call(i int, args ...uintptr) uintptr {
 	r, _, _ := syscall.SyscallN(o.vtbl[i], append([]uintptr{uintptr(unsafe.Pointer(o))}, args...)...)
 	return r
@@ -98,7 +103,7 @@ func pickPath(title, okLabel, start string, folders bool) (string, error) {
 
 	var opts uint32
 	dlg.call(vtGetOptions, uintptr(unsafe.Pointer(&opts)))
-	opts |= fosForceFileSystem | fosPathMustExist | fosNoChangeDir
+	opts |= fosForceFileSystem | fosPathMustExist | fosNoChangeDir | fosNoDereferenceLinks
 	if folders {
 		opts |= fosPickFolders
 	} else {

@@ -93,16 +93,21 @@ func (e *ignoreEditor) dirty() bool {
 	return !e.unreadable && !slices.Equal(e.current(), e.loaded)
 }
 
+// effLines is the list as it stands: the text box in text mode.
+func (e *ignoreEditor) effLines() []ignoreLine {
+	if e.textMode {
+		return parseIgnoreLines(splitIgnoreText(e.text.Text()))
+	}
+	return e.lines
+}
+
 // problems lists the lines Syncthing would not accept.
 func (e *ignoreEditor) problems() []string {
-	ls := e.lines
-	if e.textMode {
-		ls = parseIgnoreLines(splitIgnoreText(e.text.Text()))
-	}
-	esc := escapeCharOf(ls)
+	ls := e.effLines()
+	probs := listProblems(ls)
 	var out []string
-	for i, l := range ls {
-		if p := lineProblem(l, esc); p != "" {
+	for i := range ls {
+		if p, ok := probs[i]; ok {
 			out = append(out, fmt.Sprintf("line %d: %s", i+1, p))
 		}
 	}
@@ -114,7 +119,7 @@ func (e *ignoreEditor) setMsg(msg string, isErr bool) { e.msg, e.msgErr = msg, i
 // count is the number of patterns (not comments or blank lines).
 func (e *ignoreEditor) count() int {
 	n := 0
-	for _, l := range e.lines {
+	for _, l := range e.effLines() {
 		if l.Kind == ignPattern || l.Kind == ignInclude {
 			n++
 		}
@@ -184,7 +189,7 @@ func (e *ignoreEditor) update(gtx C, u *UI, post func(func())) {
 	if (submitted(gtx, &e.addEd) || e.addBtn.Clicked(gtx)) && !e.unreadable {
 		s := strings.TrimSpace(e.addEd.Text())
 		if s != "" {
-			if p := lineProblem(parseIgnoreLine(s), escapeCharOf(e.lines)); p != "" {
+			if p := lineProblem(parseIgnoreLine(s), escapeCharOf(e.effLines())); p != "" {
 				e.setMsg("Not added: "+p, true)
 			} else if e.addLine(s) {
 				e.addEd.SetText("")
@@ -251,7 +256,7 @@ func (e *ignoreEditor) update(gtx C, u *UI, post func(func())) {
 			e.setMsg("Removed “"+l.Raw+"”. Save to apply.", false)
 			return
 		}
-		if l.Kind == ignPattern {
+		if l.flagsEditable() {
 			r.excl.Value, r.fold.Value, r.del.Value = l.Exclude, l.Fold, l.Delete
 			// Update reports a click and flips Value.
 			c1, c2, c3 := r.excl.Update(gtx), r.fold.Update(gtx), r.del.Update(gtx)

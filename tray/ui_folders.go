@@ -3,12 +3,14 @@ package main
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"gioui.org/layout"
+	"gioui.org/op"
 	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
@@ -60,6 +62,7 @@ type foldersPage struct {
 	stats        map[string]FolderStats
 	statsAt      time.Time
 	statsLoading bool
+	home         string // "~" in folder paths
 
 	msg    string
 	msgErr bool
@@ -78,6 +81,7 @@ type foldersPage struct {
 		existing    *FolderView
 		base        FolderSettings
 		ready, busy bool
+		home        string
 		path        widget.Editor
 		browse      widget.Clickable
 		ok, cancel  widget.Clickable
@@ -178,10 +182,17 @@ func (p *foldersPage) layout(gtx C, u *UI, snap Snapshot) D {
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
 			st, err := api.Stats(ctx)
+			home := ""
+			if p.home == "" {
+				_, _, home, _ = api.Defaults(ctx)
+			}
 			p.q.post(u, func() {
 				p.statsLoading, p.statsAt = false, time.Now()
 				if err == nil {
 					p.stats = st
+				}
+				if home != "" {
+					p.home = home
 				}
 			})
 		}()
@@ -190,13 +201,14 @@ func (p *foldersPage) layout(gtx C, u *UI, snap Snapshot) D {
 	if p.add.Clicked(gtx) {
 		p.msg = ""
 		p.openNew(u)
+		gtx.Execute(op.InvalidateCmd{})
 		return D{}
 	}
 	for _, f := range snap.Folders {
 		w := p.row(f.ID)
 		id, path, paused, name := f.ID, f.Path, f.Paused, f.Name()
 		if w.open.Clicked(gtx) {
-			go openPath(path)
+			go openPath(expandTilde(path, p.home))
 		}
 		if w.rescan.Clicked(gtx) {
 			p.run(u, "Rescan", func(ctx context.Context, api folderAPI) error { return api.Rescan(ctx, id) },
@@ -208,11 +220,13 @@ func (p *foldersPage) layout(gtx C, u *UI, snap Snapshot) D {
 		if w.edit.Clicked(gtx) {
 			p.msg = ""
 			p.openEditor(u, id, tabGeneral)
+			gtx.Execute(op.InvalidateCmd{})
 			return D{}
 		}
 		if w.ignores.Clicked(gtx) {
 			p.msg = ""
 			p.openEditor(u, id, tabIgnores)
+			gtx.Execute(op.InvalidateCmd{})
 			return D{}
 		}
 	}
@@ -344,7 +358,9 @@ func (p *foldersPage) folderCard(gtx C, u *UI, snap Snapshot, f FolderView) D {
 					layout.Rigid(layout.Spacer{Width: 6}.Layout),
 					layout.Rigid(func(gtx C) D { return button(th, gtx, &w.pause, btnGhost, pauseTxt, running) }),
 					layout.Rigid(layout.Spacer{Width: 6}.Layout),
-					layout.Rigid(func(gtx C) D { return button(th, gtx, &w.ignores, btnGhost, "Ignore list", running) }),
+					layout.Rigid(func(gtx C) D {
+						return button(th, gtx, &w.ignores, btnGhost, "Ignore list", running && f.Type != "receiveencrypted")
+					}),
 					layout.Rigid(layout.Spacer{Width: 6}.Layout),
 					layout.Rigid(func(gtx C) D { return button(th, gtx, &w.edit, btnGhost, "Edit", running) }),
 				)
@@ -512,6 +528,10 @@ func (p *foldersPage) openAccept(u *UI, snap Snapshot, pf PendingFolder) {
 				return
 			}
 			a.base = withSensibleDefaults(def)
+			a.home = home
+			for i := range paths {
+				paths[i] = expandTilde(paths[i], home)
+			}
 			a.path.SetText(suggestPath(def, home, pf.Name(), paths))
 			a.ready = true
 		})
@@ -527,9 +547,10 @@ func (p *foldersPage) acceptDialog(gtx C, u *UI, snap Snapshot) {
 		return
 	}
 	if a.browse.Clicked(gtx) {
-		start := strings.TrimSpace(a.path.Text())
+		start := expandTilde(strings.TrimSpace(a.path.Text()), a.home)
+		title := "Where should “" + a.p.Name() + "” go?"
 		go func() {
-			path, err := pickPath("Where should “"+a.p.Name()+"” go?", "Choose folder", parentDir(start), true)
+			path, err := pickPath(title, "Choose folder", parentDir(start), true)
 			post(func() {
 				if err == nil {
 					a.path.SetText(path)
@@ -539,25 +560,34 @@ func (p *foldersPage) acceptDialog(gtx C, u *UI, snap Snapshot) {
 			})
 		}()
 	}
-	path := strings.TrimSpace(a.path.Text())
-	var clash string
-	if a.existing == nil {
+	path := expandTilde(strings.TrimSpace(a.path.Text()), a.home)
+	var clash, warn string
+	if a.existing == nil && path != "" {
+		if !filepath.IsAbs(path) {
+			clash = `Use a full path, like D:\Shared\` + safeName(a.p.Name()) + "."
+		}
 		for _, f := range snap.Folders {
-			if path != "" && cleanPath(f.Path) == cleanPath(path) {
+			fp := expandTilde(f.Path, a.home)
+			switch {
+			case cleanPath(fp) == cleanPath(path):
 				clash = "That location is already synced as “" + f.Name() + "”."
+			case pathInside(path, fp):
+				warn = "It is inside the synced folder “" + f.Name() + "”, so those files would be synced twice."
+			case pathInside(fp, path):
+				warn = "The synced folder “" + f.Name() + "” is inside it, so those files would be synced twice."
 			}
 		}
 	}
-	canOK := a.ready && !a.busy && clash == "" && (a.existing != nil || path != "")
+	canOK := !a.busy && (a.existing != nil || (a.ready && clash == "" && path != ""))
 	if a.ok.Clicked(gtx) && canOK {
 		a.busy = true
 		pf, base, name, dev := a.p, a.base, a.p.Name(), a.devName
-		existing := a.existing != nil
+		existing := false
 		api := p.api(u)
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
-			_, err := api.Accept(ctx, pf, path, base)
+			wasExisting, err := api.Accept(ctx, pf, path, base)
 			post(func() {
 				a.busy = false
 				if err != nil {
@@ -565,7 +595,7 @@ func (p *foldersPage) acceptDialog(gtx C, u *UI, snap Snapshot) {
 					return
 				}
 				a.open = false
-				if existing {
+				if existing || wasExisting {
 					p.setMsg("“"+name+"” is now shared with "+dev+" too.", false)
 				} else {
 					p.setMsg("Accepted “"+name+"” from "+dev+". It is being synced into "+path+".", false)
@@ -615,14 +645,17 @@ func (p *foldersPage) acceptDialog(gtx C, u *UI, snap Snapshot) {
 				return lbl(th, 12, v, cFaint).Layout(gtx)
 			}),
 			layout.Rigid(func(gtx C) D {
-				msg := clash
+				msg, col := clash, cRed
 				if msg == "" {
 					msg = a.err
 				}
 				if msg == "" {
+					msg, col = warn, cAmber
+				}
+				if msg == "" {
 					return D{}
 				}
-				return layout.Inset{Top: 8}.Layout(gtx, lbl(th, 13, msg, cRed).Layout)
+				return layout.Inset{Top: 8}.Layout(gtx, lbl(th, 13, msg, col).Layout)
 			}),
 		)
 	},
@@ -646,7 +679,7 @@ func (p *foldersPage) ignoreDialog(gtx C, u *UI) {
 	}
 	g.dlg.Layout(gtx, th, "Ignore “"+g.p.Name()+"” from "+g.devName+"?", 520, func(gtx C) D {
 		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-			layout.Rigid(lbl(th, 14, g.devName+" won't be asked about this folder again, and it won't be synced to this PC.", cText).Layout),
+			layout.Rigid(lbl(th, 14, "This PC won't show "+g.devName+"'s request for this folder again, and the folder won't be synced to this PC.", cText).Layout),
 			rowGap(8),
 			layout.Rigid(lbl(th, 13, "Nothing is deleted on "+g.devName+". To take it back, remove it from the device's ignored folders in Syncthing's web settings. Use Later instead to be asked again next time.", cMuted).Layout),
 		)

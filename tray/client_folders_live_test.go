@@ -54,7 +54,8 @@ func TestFoldersLive(t *testing.T) {
 	f := withSensibleDefaults(def)
 	f.ID, f.Label, f.Path = "t-docs-"+run, "Docs", filepath.Join(data, "A", "docs-"+run)
 	ignores := []string{"// junk", "(?d)*.tmp", "", "/build"}
-	must(t, apiA.Add(ctx, f, ignores))
+	_, err = apiA.Add(ctx, f, ignores)
+	must(t, err)
 	got, err := apiA.Settings(ctx, f.ID)
 	must(t, err)
 	if got.Paused || got.Versioning.Type != "trashcan" || got.Versioning.Params["cleanoutDays"] != "30" || got.Label != "Docs" {
@@ -66,7 +67,7 @@ func TestFoldersLive(t *testing.T) {
 		t.Fatalf("ignores after add: %q (%s)", ig.Lines, ig.Error)
 	}
 	// Adding the same ID again is refused (Syncthing would overwrite).
-	if err := apiA.Add(ctx, f, nil); err == nil {
+	if _, err := apiA.Add(ctx, f, nil); err == nil {
 		t.Fatal("a second folder with the same ID was accepted")
 	}
 
@@ -126,7 +127,8 @@ func TestFoldersLive(t *testing.T) {
 		fb := withSensibleDefaults(def)
 		fb.ID, fb.Label, fb.Path = id, "From B "+id, filepath.Join(data, "B", id)
 		fb.Devices = []FolderDevice{{DeviceID: stA.MyID}}
-		must(t, apiB.Add(ctx, fb, nil))
+		_, err = apiB.Add(ctx, fb, nil)
+		must(t, err)
 	}
 	var pend []PendingFolder
 	for i := 0; i < 60; i++ {
@@ -186,6 +188,28 @@ func TestFoldersLive(t *testing.T) {
 	if bs, err := os.ReadFile(keep); err != nil || string(bs) != "do not lose me" {
 		t.Fatalf("file gone after Remove: %v", err)
 	}
+
+	// 6. Adding the same folder again keeps the .stignore it still has,
+	// adding the form's new lines at its end.
+	f2 := f
+	f2.ID = "t-again-" + run
+	note, err := apiA.Add(ctx, f2, []string{"*.bak", "*.new"})
+	must(t, err)
+	ig, err = apiA.Ignores(ctx, f2.ID)
+	must(t, err)
+	if !slices.Equal(normIgnore(ig.Lines), []string{"*.bak", "*.new"}) || note == "" {
+		t.Fatalf("re-added folder's list: %q (note %q)", ig.Lines, note)
+	}
+	if st, err := apiA.Settings(ctx, f2.ID); err != nil || st.Paused {
+		t.Fatalf("re-added folder paused or missing: %v", err)
+	}
+	must(t, apiA.Remove(ctx, f2.ID))
+
+	// 7. Accepting needs a path.
+	if _, err := apiA.Accept(ctx, PendingFolder{ID: "t-nopath-" + run, Device: stB.MyID}, " ", withSensibleDefaults(def)); err == nil {
+		t.Fatal("accepted a folder with no path")
+	}
+
 	j, _ := json.Marshal(acc.Versioning)
 	t.Logf("ok; accepted folder versioning %s", j)
 }
