@@ -1,3 +1,49 @@
+# Syncthing, lighter on Windows: change journal, low disk priority, conflicts, native tray
+
+This fork of [Syncthing](https://github.com/syncthing/syncthing) (based on v2.1.7) makes it quiet on large
+Windows folders and replaces SyncTrayzor with a native tray app. Everything else is upstream Syncthing,
+fully compatible with other devices running the normal version.
+
+![Syncthing Tray: overview](tray/docs/screenshots/overview.png)
+
+## What's new
+
+**No more full scans at every start.** Upstream walks every file of every folder each time Syncthing
+starts (half an hour for 300,000 files). This fork reads the NTFS change journal instead and scans only
+what changed while it was off: on a 300k-file folder, start-up went from 28 minutes to 14 seconds. The
+journal also replaces the Windows file watcher, so a burst of changes no longer overflows into a full
+rescan. No admin rights needed. Opt in with `STUSNJOURNAL=1`.
+
+**Low disk priority, not just low CPU priority.** Upstream's low priority only lowers the CPU class,
+so scans and syncs can still make a PC stutter. This fork also lowers disk and memory priority.
+
+**Conflicts you can see and fix.** A conflicts API lists every conflict copy instantly from the index
+(not by walking the folder), serves both versions for comparison, and resolves them: keep the current
+file, use the other version, or keep both. Nothing is ever deleted: replaced files are set aside in the
+folder's `.stversions`, moves never overwrite, and a file that changed after you looked at it is left
+alone.
+
+**Syncthing Tray** replaces SyncTrayzor: a small native app in Go, with no embedded browser. It runs
+Syncthing, shows its state in the notification area, and has a window with:
+
+| | |
+|---|---|
+| ![Conflicts](tray/docs/screenshots/conflicts.png) | **Conflicts**: every conflict copy with both versions side by side, a line-by-line comparison, and one-click fixes for one file or a selection. |
+| ![Activity](tray/docs/screenshots/activity.png) | **Activity**: what changed recently, on this PC and on your other devices, as a table with filters; problems are marked with their reason. |
+| ![Settings](tray/docs/screenshots/settings.png) | **Settings**: start with Windows, run or attach to Syncthing, notification limits (at most one a day by default), and the engine's options. |
+
+It idles at about 0% CPU (SyncTrayzor used up to a whole core on a busy folder), notifies at most once a
+day, and installs into one folder with `sttray.exe install`.
+
+Screenshots show made-up data (`sttray.exe --demo`).
+
+**Read more:** [FORK.md](FORK.md) (what changed and why, building) ·
+[tray/README.md](tray/README.md) (the tray app, install, settings).
+
+---
+
+*The original Syncthing README follows.*
+
 [![Syncthing][14]][15]
 
 ---

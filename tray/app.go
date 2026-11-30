@@ -40,6 +40,7 @@ type trayApp struct {
 	refreshConflicts chan struct{}
 	trayDirty        chan struct{}
 	conflictsLoaded  bool
+	demo             bool            // --demo: made-up data, no Syncthing, nothing saved
 	announced        map[string]bool // conflicts already announced (or there at start)
 	gate             *notifyGate     // one notification per NotifyEveryHours, all kinds
 
@@ -89,12 +90,18 @@ func (a *trayApp) SetSettings(s Settings) error {
 	a.settingsMu.Lock()
 	a.settings = s
 	a.settingsMu.Unlock()
+	if a.demo {
+		return nil
+	}
 	return s.save()
 }
 
 // getClient returns a client built from Syncthing's config.xml (re-read when
-// it was missing or the connection failed).
+// it was missing or the connection failed). Never in demo mode.
 func (a *trayApp) getClient() *Client {
+	if a.demo {
+		return nil
+	}
 	a.clientMu.Lock()
 	defer a.clientMu.Unlock()
 	if a.client == nil {

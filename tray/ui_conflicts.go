@@ -564,6 +564,16 @@ func (p *conflictsPage) setFocus(u *UI, c Conflict) {
 }
 
 func loadDiff(a *trayApp, c Conflict) diffView {
+	if a.demo {
+		cur, okA := demoContent[c.Original]
+		other, okB := demoContent[c.Conflict]
+		if !okA || !okB {
+			return diffView{binary: true}
+		}
+		ops, _ := lineDiff(splitLines(cur), splitLines(other))
+		removed, added := diffStats(ops)
+		return diffView{ops: collapse(ops, 3), removed: removed, added: added}
+	}
 	cl := a.getClient()
 	if cl == nil {
 		return diffView{err: "Syncthing is not running"}
@@ -649,6 +659,13 @@ func (p *conflictsPage) resolve(u *UI, targets []Conflict, action string) {
 		sort.Strings(folders)
 		cl := u.a.getClient()
 		for _, f := range folders {
+			if u.a.demo {
+				for _, c := range byFolder[f] {
+					ok++
+					resolved[ckey(c)] = true
+				}
+				continue
+			}
 			if cl == nil {
 				failed += len(byFolder[f])
 				firstErr = "Syncthing is not running"

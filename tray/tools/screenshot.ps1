@@ -4,7 +4,10 @@
 #   pwsh -File tools\screenshot.ps1 -Out docs\screenshots\overview.png
 param(
     [Parameter(Mandatory)] [string] $Out,
-    [string] $Title = 'Syncthing'
+    [string] $Title = 'Syncthing',
+    # Gio names the window class after the executable; a demo copy run as sttray-demo.exe
+    # is told apart from the real tray's window this way.
+    [string] $Class = 'sttray.exe'
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
@@ -22,7 +25,7 @@ public static class WinCap {
 '@
 # Per-monitor DPI aware, so every rectangle is in physical pixels (scaled displays).
 [void][WinCap]::SetProcessDpiAwarenessContext([IntPtr]::new(-4))
-$h = [WinCap]::FindWindow('sttray.exe', $Title)   # Gio names the window class after the executable
+$h = [WinCap]::FindWindow($Class, $Title)
 if ($h -eq [IntPtr]::Zero) { throw "window '$Title' not found" }
 $r = New-Object WinCap+RECT
 [void][WinCap]::GetWindowRect($h, [ref]$r)

@@ -44,7 +44,11 @@ func (p *settingsPage) load(a *trayApp) {
 	p.env.SetText(strings.TrimSpace(s.envText()))
 	p.status = ""
 	p.loaded = true
-	// schtasks takes a moment; ask in the background.
+	if a.demo {
+		p.autostart.Value, p.lastAuto, p.autoKnown = true, true, true
+		return
+	}
+	// Reading the start-up entry is quick, but keep it off the UI thread.
 	go func() {
 		on := autostartEnabled()
 		p.mu.Lock()
@@ -128,7 +132,13 @@ func (p *settingsPage) layout(gtx C, u *UI, snap Snapshot) D {
 
 	p.list.Axis = layout.Vertical
 	sections := []layout.Widget{
-		func(gtx C) D { return header(th, gtx, "Settings", "This PC's settings and logs: "+dataDir()) },
+		func(gtx C) D {
+			where := dataDir()
+			if a.demo {
+				where = `D:\Apps\syncthing\local\MY-PC`
+			}
+			return header(th, gtx, "Settings", "This PC's settings and logs: "+where)
+		},
 		func(gtx C) D {
 			return card(th, gtx, "General", func(gtx C) D {
 				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,

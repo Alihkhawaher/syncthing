@@ -134,6 +134,8 @@ func (u *UI) Invalidate() {
 
 func (u *UI) loop(w *app.Window) {
 	var ops op.Ops
+	var hwnd uintptr
+	styled := false
 	for {
 		switch e := w.Event().(type) {
 		case app.DestroyEvent:
@@ -156,12 +158,29 @@ func (u *UI) loop(w *app.Window) {
 			return
 		case app.Win32ViewEvent:
 			if e.HWND != 0 {
-				go styleNativeWindow(e.HWND) // off the event loop: see styleNativeWindow
+				hwnd = e.HWND
+				go styleNativeWindow(e.HWND) // early, before it is shown; again after the first frame
 			}
 		case app.FrameEvent:
 			gtx := app.NewContext(&ops, e)
 			u.layout(gtx)
 			e.Frame(gtx.Ops)
+			if !styled {
+				// After the first frame the window is shown, so the dark
+				// title bar takes effect; off the event loop (see
+				// styleNativeWindow). If the view event never arrived, find
+				// the window by process.
+				styled = true
+				h := hwnd
+				go func() {
+					if h == 0 {
+						h = ownVisibleWindow()
+					}
+					if h != 0 {
+						styleNativeWindow(h)
+					}
+				}()
+			}
 		}
 	}
 }
@@ -169,6 +188,9 @@ func (u *UI) loop(w *app.Window) {
 // sampler refreshes process stats and transfer rates every 2 s, only while
 // the window is open.
 func (u *UI) sampler(ctx context.Context) {
+	if u.a.demo {
+		return // demo numbers are fixed
+	}
 	var ps procSampler
 	var lastConn time.Time
 	t := time.NewTicker(2 * time.Second)
@@ -177,6 +199,8 @@ func (u *UI) sampler(ctx context.Context) {
 		pid := u.a.sup.PID()
 		if pid == 0 {
 			pid = findSyncthingPID()
+		} else {
+			pid = workerPID(pid)
 		}
 		if st, ok := ps.sample(pid); ok {
 			u.a.st.SetProc(st)

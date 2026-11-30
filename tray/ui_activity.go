@@ -2,77 +2,346 @@ package main
 
 import (
 	"fmt"
+	"image"
+	"image/color"
+	"path/filepath"
 	"strings"
+	"time"
 
 	"gioui.org/layout"
+	"gioui.org/unit"
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 )
 
+// The Activity page: recent file changes as one row per file, newest first,
+// grouped by time, with filters. Repeated events for the same file within
+// two minutes (e.g. "changed on the other device" then "downloaded") are one
+// row.
+
+type actKind int
+
+const (
+	actFromOther actKind = iota // changed on another device / downloaded
+	actLocal                    // changed on this PC (will be sent)
+	actProblem                  // could not sync
+)
+
+type actRow struct {
+	time    time.Time
+	folder  string
+	path    string // as Syncthing reports it (native separators)
+	kind    actKind
+	deleted bool
+	err     string
+	count   int
+}
+
+type actFilter int
+
+const (
+	filterAll actFilter = iota
+	filterFromOther
+	filterLocal
+	filterProblems
+)
+
 type activityPage struct {
-	list widget.List
+	list    widget.List
+	filter  actFilter
+	filters [4]widget.Clickable
+}
+
+func classify(a Activity) (actKind, bool) {
+	deleted := strings.Contains(a.Kind, "deleted")
+	switch {
+	case a.Error != "":
+		return actProblem, deleted
+	case strings.HasPrefix(a.Kind, "changed here"):
+		return actLocal, deleted
+	}
+	return actFromOther, deleted // "synced", "deleted", "changed remotely"
+}
+
+// activityRows merges and orders the raw events, newest first.
+func activityRows(acts []Activity) []actRow {
+	var rows []actRow
+	last := map[string]int{} // folder+path -> index in rows
+	for _, a := range acts {  // oldest first
+		kind, deleted := classify(a)
+		key := a.Folder + "\x00" + a.Path
+		if i, ok := last[key]; ok && a.Time.Sub(rows[i].time) < 2*time.Minute {
+			r := &rows[i]
+			r.time, r.count = a.Time, r.count+1
+			r.deleted = deleted
+			switch {
+			case kind == actProblem:
+				r.kind, r.err = actProblem, a.Error
+			case r.kind == actProblem:
+				// A later success clears an earlier failure.
+				r.kind, r.err = kind, ""
+			case kind == actFromOther:
+				r.kind = actFromOther // a download wins over the local "change" it caused
+			}
+			continue
+		}
+		rows = append(rows, actRow{time: a.Time, folder: a.Folder, path: a.Path, kind: kind, deleted: deleted, err: a.Error, count: 1})
+		last[key] = len(rows) - 1
+	}
+	// Newest first.
+	for i, j := 0, len(rows)-1; i < j; i, j = i+1, j-1 {
+		rows[i], rows[j] = rows[j], rows[i]
+	}
+	return rows
+}
+
+func (r actRow) status() (string, color.NRGBA) {
+	switch {
+	case r.kind == actProblem:
+		return "Couldn't sync", cRed
+	case r.kind == actLocal && r.deleted:
+		return "Deleted on this PC", cAmber
+	case r.kind == actLocal:
+		return "Changed on this PC", cAccent
+	case r.deleted:
+		return "Deleted by another device", cAmber
+	}
+	return "Updated from another device", cBlue
+}
+
+func (f actFilter) keep(r actRow) bool {
+	switch f {
+	case filterFromOther:
+		return r.kind == actFromOther
+	case filterLocal:
+		return r.kind == actLocal
+	case filterProblems:
+		return r.kind == actProblem
+	}
+	return true
+}
+
+func timeGroup(t, now time.Time) string {
+	switch d := now.Sub(t); {
+	case d < 5*time.Minute:
+		return "Last 5 minutes"
+	case d < time.Hour:
+		return "Last hour"
+	case t.YearDay() == now.YearDay() && t.Year() == now.Year():
+		return "Earlier today"
+	}
+	return "Older"
 }
 
 func (p *activityPage) layout(gtx C, u *UI, snap Snapshot) D {
 	th := u.th
 	p.list.Axis = layout.Vertical
-	acts := snap.Activity
+	for i := range p.filters {
+		if p.filters[i].Clicked(gtx) {
+			p.filter = actFilter(i)
+		}
+	}
+	all := activityRows(snap.Activity)
+	counts := [4]int{len(all)}
+	for _, r := range all {
+		switch r.kind {
+		case actFromOther:
+			counts[filterFromOther]++
+		case actLocal:
+			counts[filterLocal]++
+		case actProblem:
+			counts[filterProblems]++
+		}
+	}
+	var rows []actRow
+	for _, r := range all {
+		if p.filter.keep(r) {
+			rows = append(rows, r)
+		}
+	}
+
+	// Items: group headers and rows.
+	type item struct {
+		header string
+		row    actRow
+	}
+	var items []item
+	now := time.Now()
+	group := ""
+	for _, r := range rows {
+		if g := timeGroup(r.time, now); g != group {
+			items = append(items, item{header: g})
+			group = g
+		}
+		items = append(items, item{row: r})
+	}
+
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx C) D {
-			return header(th, gtx, "Activity", fmt.Sprintf("The last %d changes since this window's app started", len(acts)))
+			return header(th, gtx, "Activity", "Files that changed recently, on this PC and on your other devices")
 		}),
+		layout.Rigid(func(gtx C) D { return p.filterBar(gtx, u, counts) }),
+		layout.Rigid(layout.Spacer{Height: 14}.Layout),
 		layout.Flexed(1, func(gtx C) D {
-			if len(acts) == 0 {
-				return layout.Center.Layout(gtx, lbl(th, 13, "No changes yet. Files synced or changed will appear here.", cMuted).Layout)
+			if len(rows) == 0 {
+				msg := "Nothing yet. Files that change will appear here."
+				if p.filter != filterAll {
+					msg = "Nothing in this view."
+				}
+				return layout.Center.Layout(gtx, lbl(th, 13, msg, cMuted).Layout)
 			}
+			// A table: a fixed header row, then sections and rows in a
+			// scrolling list, all using the same column widths.
 			return box(gtx, cCard, 12, 0, func(gtx C) D {
 				gtx.Constraints.Min = gtx.Constraints.Max
-				return layout.UniformInset(8).Layout(gtx, func(gtx C) D {
-					return material.List(th, &p.list).Layout(gtx, len(acts), func(gtx C, i int) D {
-						a := acts[len(acts)-1-i] // newest first
-						col := cMuted
-						switch {
-						case a.Error != "":
-							col = cRed
-						case strings.HasPrefix(a.Kind, "synced"):
-							col = cGreen
-						case strings.Contains(a.Kind, "deleted"):
-							col = cAmber
-						case strings.Contains(a.Kind, "remotely"):
-							col = cBlue
-						case strings.Contains(a.Kind, "here"):
-							col = cAccent
-						}
-						kind := a.Kind
-						if a.Error != "" {
-							kind = "failed"
-						}
-						return layout.Inset{Left: 8, Right: 8, Top: 5, Bottom: 5}.Layout(gtx, func(gtx C) D {
-							return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-								layout.Rigid(func(gtx C) D {
-									gtx.Constraints.Min.X, gtx.Constraints.Max.X = gtx.Dp(70), gtx.Dp(70)
-									return lbl(th, 12, a.Time.Local().Format("15:04:05"), cFaint).Layout(gtx)
-								}),
-								layout.Rigid(func(gtx C) D {
-									gtx.Constraints.Min.X, gtx.Constraints.Max.X = gtx.Dp(170), gtx.Dp(170)
-									return pill(th, gtx, col, kind)
-								}),
-								layout.Rigid(func(gtx C) D {
-									gtx.Constraints.Min.X, gtx.Constraints.Max.X = gtx.Dp(140), gtx.Dp(140)
-									return oneLine(lbl(th, 12, a.Folder, cMuted)).Layout(gtx)
-								}),
-								layout.Flexed(1, func(gtx C) D {
-									txt := a.Path
-									if a.Error != "" {
-										txt += "  —  " + a.Error
-									}
-									return oneLine(lbl(th, 13, txt, cText)).Layout(gtx)
-								}),
-							)
+				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+					layout.Rigid(func(gtx C) D { return tableHeader(gtx, th) }),
+					layout.Flexed(1, func(gtx C) D {
+						return material.List(th, &p.list).Layout(gtx, len(items), func(gtx C, i int) D {
+							it := items[i]
+							if it.header != "" {
+								return sectionRow(gtx, th, it.header)
+							}
+							return activityRow(gtx, th, it.row, i)
 						})
-					})
-				})
+					}),
+				)
 			})
 		}),
 	)
+}
+
+func (p *activityPage) filterBar(gtx C, u *UI, counts [4]int) D {
+	th := u.th
+	names := [4]string{"All", "From other devices", "Changed on this PC", "Problems"}
+	cols := [4]color.NRGBA{cText, cBlue, cAccent, cRed}
+	var children []layout.FlexChild
+	for i := range names {
+		i := i
+		if i > 0 {
+			children = append(children, layout.Rigid(layout.Spacer{Width: 8}.Layout))
+		}
+		children = append(children, layout.Rigid(func(gtx C) D {
+			active := p.filter == actFilter(i)
+			return p.filters[i].Layout(gtx, func(gtx C) D {
+				bg := cCard
+				if active {
+					bg = tint(cols[i], cCard, 0.22)
+				} else if p.filters[i].Hovered() {
+					bg = cCardHi
+				}
+				return box(gtx, bg, 16, 0, func(gtx C) D {
+					return layout.Inset{Left: 14, Right: 14, Top: 7, Bottom: 7}.Layout(gtx, func(gtx C) D {
+						txtCol := cMuted
+						if active {
+							txtCol = cText
+						}
+						return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+							layout.Rigid(lbl(th, 13, names[i], txtCol).Layout),
+							layout.Rigid(layout.Spacer{Width: 8}.Layout),
+							layout.Rigid(func(gtx C) D {
+								c := cFaint
+								if i == int(filterProblems) && counts[i] > 0 {
+									c = cRed
+								}
+								return bold(lbl(th, 12, fmt.Sprint(counts[i]), c)).Layout(gtx)
+							}),
+						)
+					})
+				})
+			})
+		}))
+	}
+	return layout.Flex{Alignment: layout.Middle}.Layout(gtx, children...)
+}
+
+// Table columns: Time and Status fixed, File and Location share the rest.
+const (
+	colTimeDp   = 92
+	colStatusDp = 230
+	colFileFlex = 0.45
+	colLocFlex  = 0.55
+	rowPadX     = 16
+)
+
+// tableCells lays out the four cells of a row (header or data) with the
+// shared column widths, so every row lines up.
+func tableCells(gtx C, timeW, statusW, fileW, locW layout.Widget) D {
+	fixed := func(dp int, w layout.Widget) layout.FlexChild {
+		return layout.Rigid(func(gtx C) D {
+			gtx.Constraints.Min.X, gtx.Constraints.Max.X = gtx.Dp(unit.Dp(dp)), gtx.Dp(unit.Dp(dp))
+			return w(gtx)
+		})
+	}
+	gap := layout.Rigid(layout.Spacer{Width: 14}.Layout)
+	return layout.Inset{Left: rowPadX, Right: rowPadX}.Layout(gtx, func(gtx C) D {
+		return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+			fixed(colTimeDp, timeW),
+			gap,
+			fixed(colStatusDp, statusW),
+			gap,
+			layout.Flexed(colFileFlex, fileW),
+			gap,
+			layout.Flexed(colLocFlex, locW),
+		)
+	})
+}
+
+func tableHeader(gtx C, th *material.Theme) D {
+	h := func(t string) layout.Widget { return bold(lbl(th, 11, t, cFaint)).Layout }
+	dims := layout.Inset{Top: 12, Bottom: 10}.Layout(gtx, func(gtx C) D {
+		return tableCells(gtx, h("TIME"), h("STATUS"), h("FILE"), h("LOCATION"))
+	})
+	fillRect(gtx, cBorder, image.Pt(gtx.Constraints.Max.X, gtx.Dp(1)), 0)
+	return D{Size: image.Pt(dims.Size.X, dims.Size.Y+gtx.Dp(1))}
+}
+
+func sectionRow(gtx C, th *material.Theme, title string) D {
+	return layout.Inset{Top: 12, Bottom: 6, Left: rowPadX}.Layout(gtx,
+		bold(lbl(th, 12, title, cMuted)).Layout)
+}
+
+func activityRow(gtx C, th *material.Theme, r actRow, i int) D {
+	status, col := r.status()
+	dir, base := filepath.Split(r.path)
+	loc := r.folder
+	if d := strings.TrimRight(dir, `\/`); d != "" {
+		loc += `\` + d
+	}
+	if r.count > 1 {
+		base += fmt.Sprintf("   ×%d", r.count)
+	}
+	bg := cCard
+	switch {
+	case r.kind == actProblem:
+		bg = tint(cRed, cCard, 0.08)
+	case i%2 == 0:
+		bg = tint(cCardHi, cCard, 0.5)
+	}
+	return boxFull(gtx, bg, 0, 0, func(gtx C) D {
+		return layout.Inset{Top: 8, Bottom: 8}.Layout(gtx, func(gtx C) D {
+			return tableCells(gtx,
+				lbl(th, 13, r.time.Local().Format("15:04:05"), cFaint).Layout,
+				func(gtx C) D {
+					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
+						layout.Rigid(func(gtx C) D { return dot(gtx, col, 8) }),
+						layout.Rigid(layout.Spacer{Width: 8}.Layout),
+						layout.Flexed(1, oneLine(lbl(th, 13, status, col)).Layout),
+					)
+				},
+				func(gtx C) D {
+					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+						layout.Rigid(oneLine(lbl(th, 13, base, cText)).Layout),
+						layout.Rigid(func(gtx C) D {
+							if r.err == "" {
+								return D{}
+							}
+							return oneLine(lbl(th, 12, r.err, rgb(0xFCA5A5))).Layout(gtx)
+						}),
+					)
+				},
+				oneLine(lbl(th, 13, loc, cMuted)).Layout,
+			)
+		})
+	})
 }

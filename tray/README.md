@@ -64,7 +64,10 @@ Nothing is ever deleted. "Set aside" moves the file to the folder's
 move never replaces an existing file, "use other version" undoes itself if it can't finish, and if a
 file changed after you looked at it, nothing happens to it and you're told to look again.
 
-**Activity.** A live list of files synced, changed here, changed on the other device, deleted, or failed.
+**Activity.** What changed recently, as a table (time, status, file, location) grouped into the last
+5 minutes, the last hour and earlier. Filters: all, from other devices, changed on this PC, problems
+(with counts). Repeated events for one file within two minutes are one row (×2). A file that couldn't
+sync is highlighted with its reason.
 
 ![Activity](docs/screenshots/activity.png)
 
@@ -135,6 +138,8 @@ sttray.exe --show=conflicts  open on a page: overview, conflicts, activity, sett
 sttray.exe --dump            the running one writes all goroutine stacks to logs\sttray.log
 sttray.exe install           install into <project>\bin (see above)
 sttray.exe uninstall         remove it (--purge: also this PC's settings and logs)
+sttray.exe --demo            the window with made-up data: no Syncthing, no tray icon, nothing saved
+                             (add --show=<page>); used for the screenshots, safe next to the real tray
 ```
 
 ## Building
@@ -144,8 +149,13 @@ go build -trimpath -ldflags "-H windowsgui -s -w" -o sttray.exe .
 go test .
 ```
 
-No C compiler needed. Screenshots for this page: `tools\screenshot.ps1 -Out docs\screenshots\<page>.png`
-(uses `--show=` to switch pages); the icon sheet: `STTRAY_ICONS_OUT=docs\screenshots\icons.png go test -run IconSheet .`
+No C compiler needed.
+
+**Screenshots** always use made-up data, because this repository is public: copy the build to
+`sttray-demo.exe` (so its window can be told apart from a running tray), run
+`sttray-demo.exe --demo --show=<page>`, then
+`tools\screenshot.ps1 -Out docs\screenshots\<page>.png -Class sttray-demo.exe`. The icon sheet:
+`STTRAY_ICONS_OUT=docs\screenshots\icons.png go test -run IconSheet .`
 
 ## How it stays light
 

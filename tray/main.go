@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"gioui.org/app"
 )
@@ -27,6 +28,12 @@ var pageNames = map[string]page{
 func main() {
 	if runSetup(os.Args[1:]) {
 		return
+	}
+	for _, arg := range os.Args[1:] {
+		if arg == "--demo" {
+			runDemo()
+			return
+		}
 	}
 	show := -1
 	for _, arg := range os.Args[1:] {
@@ -58,4 +65,36 @@ func main() {
 		a.ui.Open(page(show))
 	}
 	app.Main() // Gio's event loop; never returns (Quit calls os.Exit)
+}
+
+// runDemo opens the window with made-up data (demo.go): no Syncthing, no
+// tray icon, no settings or logs written. --show=<page> picks the page.
+func runDemo() {
+	log.SetOutput(io.Discard)
+	show := pageOverview
+	for _, arg := range os.Args[1:] {
+		if v, ok := strings.CutPrefix(arg, "--show="); ok {
+			if p, ok := pageNames[strings.ToLower(v)]; ok {
+				show = p
+			}
+		}
+	}
+	a := newTrayApp(defaultSettings())
+	a.demo = true
+	a.gate = newNotifyGate()
+	a.st.loadDemo()
+	a.ui.Open(show)
+	go func() {
+		// Quit when the window closes.
+		for {
+			time.Sleep(500 * time.Millisecond)
+			a.ui.mu.Lock()
+			open := a.ui.win != nil
+			a.ui.mu.Unlock()
+			if !open {
+				os.Exit(0)
+			}
+		}
+	}()
+	app.Main()
 }

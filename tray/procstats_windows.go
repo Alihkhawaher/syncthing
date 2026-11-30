@@ -28,6 +28,25 @@ func filetimeDur(ft windows.Filetime) time.Duration {
 	return time.Duration((int64(ft.HighDateTime)<<32 | int64(ft.LowDateTime)) * 100)
 }
 
+// workerPID returns the syncthing.exe child of pid if there is one. The
+// process the tray starts can be a small parent whose child does the work
+// (and sets low priority on itself); the engine card must show the worker.
+func workerPID(pid int) int {
+	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return pid
+	}
+	defer windows.CloseHandle(snap)
+	var pe windows.ProcessEntry32
+	pe.Size = uint32(unsafe.Sizeof(pe))
+	for err = windows.Process32First(snap, &pe); err == nil; err = windows.Process32Next(snap, &pe) {
+		if int(pe.ParentProcessID) == pid && windows.UTF16ToString(pe.ExeFile[:]) == "syncthing.exe" {
+			return int(pe.ProcessID)
+		}
+	}
+	return pid
+}
+
 // findSyncthingPID returns the busiest syncthing process (the worker, not
 // its small monitor) when the tray did not start one itself.
 func findSyncthingPID() int {
