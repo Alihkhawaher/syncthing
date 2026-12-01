@@ -1,26 +1,13 @@
-/syncthing
-/stdiscosrv
-*.tar.gz
-*.zip
-*.asc
-*.deb
-*.exe
-.jshintrc
-coverage.out
-files/pidx
-bin
-# This PC's Syncthing Tray settings and logs (bin\sttray.exe uses ..\local)
-/local/
-perfstats*.csv
-coverage.xml
-syncthing.sig
-RELEASE
-deb
-*.bz2
-/repos
-/proto/scripts/protoc-gen-gosyncthing
-/compat.json
-/.claude/
+# The fork's own ignores. Upstream Syncthing's are in engine/.gitignore.
 
-# Throwaway Syncthing homes of the tray's live pairing test (tray/pairing_live_test.go)
+# Each PC's installed programs (bin\sttray.exe, bin\syncthing.exe) and release builds (bin\release\)
+/bin/
+# Each PC's Syncthing Tray settings and logs (bin\sttray.exe uses ..\local)
+/local/
+# Claude Code session worktrees
+/.claude/
+# Throwaway Syncthing homes of the tray's live pairing test
 /.pairtest/
+# Build outputs and the setup program's embedded payload
+*.exe
+*.zip

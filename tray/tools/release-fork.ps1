@@ -62,12 +62,14 @@ Get-ChildItem $out | Remove-Item -Force
 Write-Host "Building syncthing.exe $Version ..."
 $env:CGO_ENABLED = '1'
 $env:VERSION = $Version
+Push-Location (Join-Path $root 'engine') # Syncthing's own tree; its build tool works from there
 try {
-    Invoke-Checked 'syncthing build' { go run script/build.go -no-upgrade build syncthing } | Out-Null
+    Invoke-Checked 'syncthing build' { go run build.go -no-upgrade build syncthing } | Out-Null
+    Move-Item -Force syncthing.exe (Join-Path $out 'syncthing.exe')
 } finally {
     Remove-Item Env:VERSION
+    Pop-Location
 }
-Move-Item -Force syncthing.exe (Join-Path $out 'syncthing.exe')
 $stver = (& (Join-Path $out 'syncthing.exe') --version) -join ' '
 if ($stver -notmatch [regex]::Escape($Version)) { throw "syncthing.exe reports '$stver', not $Version" }
 

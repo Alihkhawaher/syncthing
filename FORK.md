@@ -2,15 +2,29 @@
 
 Syncthing v2.1.7 with Windows changes and a native tray app, on `main`. Everything else is upstream.
 
-`main` starts from the v2.1.7 release, not from upstream's development branch. To take a later Syncthing
-release: `git fetch upstream --tags`, then `git merge v2.1.x` (the release tag) into `main`, rebuild and
-re-run the tests.
+## Layout
 
-Upstream root files the fork does not use (Docker files, service configs, community files, release-note
-drafts) are moved into [upstream/](upstream/README.md), not deleted, so the root stays short. Git follows
-the moves when merging, so upstream's edits land there; a file upstream adds at the root again is moved
-the same way. The fork's own root files are `README.md`, `FORK.md` and `CHANGELOG.md`; everything else
-the fork adds is in `tray/`. The build tool is `script/build.go` (upstream has it at the root).
+```
+engine/      Syncthing itself: upstream's repository exactly as upstream lays it out (its own go.mod,
+             build tool, README, licence, CI files), with the fork's engine changes listed below
+tray/        Syncthing Tray, the setup program and the release script (its own Go module)
+README.md    the fork's front page          CHANGELOG.md   what changed in each release
+FORK.md      this file                      LICENSE        MPL-2.0, as upstream (engine/LICENSE)
+```
+
+Each PC's installed programs (`bin\`), settings and logs (`local\`) sit next to these, git-ignored.
+
+## Taking a later Syncthing release
+
+`main` starts from the v2.1.7 release, not from upstream's development branch. Upstream's tree lives in
+`engine/`, so a release is merged with git's subtree option, which maps upstream's paths into it:
+
+```
+git fetch upstream --tags
+git merge -Xsubtree=engine v2.1.x
+```
+
+Then rebuild (`cd engine` and `go run build.go -no-upgrade build syncthing`) and re-run the tests.
 
 1. NTFS change journal: no full folder walk at start-up, no watcher overflows.
 2. Low I/O and memory priority, not just low CPU priority.
@@ -50,8 +64,8 @@ overflows into full rescans). With `STUSNJOURNAL=1`:
 The journal size matters: Windows' default (32 MB) can cover only hours on a busy drive. Enlarge it
 (admin): `fsutil usn createjournal m=1073741824 a=134217728 D:`.
 
-Code: `lib/fs/usn_windows.go`, `lib/fs/basicfs_watch_usn_windows.go`, `lib/model/folder_usn.go`;
-tests in `lib/fs/usn_windows_test.go`.
+Code: `engine/lib/fs/usn_windows.go`, `engine/lib/fs/basicfs_watch_usn_windows.go`, `engine/lib/model/folder_usn.go`;
+tests in `engine/lib/fs/usn_windows_test.go`.
 
 ## 2. Low I/O and memory priority (default with `setLowPriority`)
 
@@ -61,7 +75,7 @@ normal, so scans and syncs can still make a PC stutter. This fork also sets I/O 
 
 Not `PROCESS_MODE_BACKGROUND_BEGIN`: its very-low I/O priority is throttled even on an idle disk (a
 150k-file scan ran at 0.15 cores and 140 reads/s with the disk 98% idle).
-Code: `lib/osutil/lowprio_windows.go`.
+Code: `engine/lib/osutil/lowprio_windows.go`.
 
 ## 3. Conflicts API
 
@@ -80,8 +94,8 @@ folder Syncthing never syncs. Every move refuses to replace an existing file (`M
 `MOVEFILE_REPLACE_EXISTING`). `keep-conflict` is a swap that puts the original back if its second step
 fails. Only regular files are listed and touched. (Until 2026-11-30 this used the Recycle Bin, which
 silently deletes files it can't hold, e.g. ones larger than the bin; Fable review.)
-Code: `lib/api/api_conflicts.go`, `lib/osutil/movenoreplace_windows.go`, `lib/model/model_conflicts.go`,
-`internal/db/sqlite/folderdb_local.go` (`AllLocalConflictFiles`).
+Code: `engine/lib/api/api_conflicts.go`, `engine/lib/osutil/movenoreplace_windows.go`, `engine/lib/model/model_conflicts.go`,
+`engine/internal/db/sqlite/folderdb_local.go` (`AllLocalConflictFiles`).
 
 ## 4. Syncthing Tray
 
@@ -115,7 +129,7 @@ valid (no invalid local flags) and either
 
 It depends only on the entries of N itself, so it can be decided per file.
 
-**Data** (`sql/schema/folder/45-remote-need.sql`):
+**Data** (`engine/internal/db/sqlite/sql/schema/folder/45-remote-need.sql`):
 - `remote_need(device_idx, name_idx, type, size, deleted)`: one row per (remote device, file it needs),
   type/size/deleted of G. Primary key (device_idx, name_idx); deleted with the device (cascade).
 - `remote_need_counts(device_idx, type, deleted, count, size)`: totals, kept by triggers on `remote_need`
@@ -155,7 +169,7 @@ another program, and a device never seen. `TestRemoteNeedRealDB` does the same o
 from old schemas, the never-seen device, rebuilds after unclean shutdowns, redundant work on index
 resets, a fingerprint blind spot) are fixed.
 
-Code: `internal/db/sqlite/folderdb_remoteneed.go`, `sql/schema/folder/45-remote-need.sql`,
+Code: `engine/internal/db/sqlite/folderdb_remoteneed.go`, `engine/internal/db/sqlite/sql/schema/folder/45-remote-need.sql`,
 `recalcGlobalForFile` in `folderdb_update.go`.
 
 **The same scan in this device's own need list.** The puller lists the files this device needs before
