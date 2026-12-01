@@ -152,7 +152,7 @@ Forum or issue tracker.
 ## Building
 
 Building Syncthing from source is easy. After extracting the source bundle from
-a release or checking out git, you just need to run `go run build.go` and the
+a release or checking out git, you just need to run `go run script/build.go` and the
 binaries are created in `./bin`. There's [a guide][5] with more details on the
 build process.
 

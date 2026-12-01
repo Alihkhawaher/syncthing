@@ -10,7 +10,7 @@ Upstream root files the fork does not use (Docker files, service configs, commun
 drafts) are moved into [upstream/](upstream/README.md), not deleted, so the root stays short. Git follows
 the moves when merging, so upstream's edits land there; a file upstream adds at the root again is moved
 the same way. The fork's own root files are `README.md`, `FORK.md` and `CHANGELOG.md`; everything else
-the fork adds is in `tray/`.
+the fork adds is in `tray/`. The build tool is `script/build.go` (upstream has it at the root).
 
 1. NTFS change journal: no full folder walk at start-up, no watcher overflows.
 2. Low I/O and memory priority, not just low CPU priority.
@@ -172,7 +172,7 @@ Go 1.26+ and a MinGW gcc (CGO for SQLite):
 
 ```
 set CGO_ENABLED=1
-go run build.go -no-upgrade build syncthing
+go run script/build.go -no-upgrade build syncthing
 ```
 
 `-no-upgrade` stops the binary replacing itself with an upstream release.

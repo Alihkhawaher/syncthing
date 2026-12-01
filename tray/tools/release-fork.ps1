@@ -63,7 +63,7 @@ Write-Host "Building syncthing.exe $Version ..."
 $env:CGO_ENABLED = '1'
 $env:VERSION = $Version
 try {
-    Invoke-Checked 'syncthing build' { go run build.go -no-upgrade build syncthing } | Out-Null
+    Invoke-Checked 'syncthing build' { go run script/build.go -no-upgrade build syncthing } | Out-Null
 } finally {
     Remove-Item Env:VERSION
 }
