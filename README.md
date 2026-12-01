@@ -62,9 +62,17 @@ uninstall from Settings > Apps. What changed in each version: [CHANGELOG.md](CHA
 **Read more:** [FORK.md](FORK.md) (what changed and why, building) ·
 [tray/README.md](tray/README.md) (the tray app, install, settings).
 
----
+## Built on Syncthing
 
-*The original Syncthing README follows.*
+This fork follows upstream [Syncthing](https://syncthing.net/) releases (currently v2.1.7) and works with
+every device running normal Syncthing. For Syncthing itself, see its
+[documentation](https://docs.syncthing.net/) and [forum](https://forum.syncthing.net/). Please don't
+report this fork's own features (the change journal, the app, the installer) to the Syncthing project.
+This fork's releases are not signed by the Syncthing team, never upgrade themselves to upstream
+releases, and come without Docker images.
+
+<details>
+<summary><b>The original Syncthing README</b></summary>
 
 [![Syncthing][14]][15]
 
@@ -176,3 +184,5 @@ All code is licensed under the [MPLv2 License][7].
 [15]: https://syncthing.net/
 [16]: https://github.com/syncthing/syncthing/blob/main/README-Docker.md
 [17]: https://github.com/syncthing/docs
+
+</details>
