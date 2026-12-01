@@ -32,6 +32,9 @@ func NewClientAt(baseURL, apiKey string, hc *http.Client) *Client {
 	return &Client{base: baseURL, apiKey: apiKey, http: hc, long: hc}
 }
 
+// BaseURL is the address of the Syncthing this client talks to.
+func (c *Client) BaseURL() string { return c.base }
+
 type stConfigXML struct {
 	GUI struct {
 		TLS     bool   `xml:"tls,attr"`

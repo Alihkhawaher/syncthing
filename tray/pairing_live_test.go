@@ -16,8 +16,9 @@ package main
 // runs. Before anything is changed, each instance's API must answer with the
 // device ID of its own --home, so the test never talks to another Syncthing.
 
-import "github.com/Alihkhawaher/syncthing/tray/internal/syncthing"
 import (
+	"github.com/Alihkhawaher/syncthing/tray/internal/syncthing"
+
 	"context"
 	"fmt"
 	"net"
@@ -122,11 +123,11 @@ func startLive(t *testing.T, exe, dir, name string) *liveST {
 		t.Fatalf("device-id %s: %v", name, err)
 	}
 	ownID := strings.TrimSpace(string(out))
-	if s.c, err = newClient(s.home); err != nil {
+	if s.c, err = syncthing.NewClient(s.home); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(s.c.base, fmt.Sprint(gui)) {
-		t.Fatalf("%s: GUI at %s, expected port %d", name, s.c.base, gui)
+	if !strings.Contains(s.c.BaseURL(), fmt.Sprint(gui)) {
+		t.Fatalf("%s: GUI at %s, expected port %d", name, s.c.BaseURL(), gui)
 	}
 	waitFor(t, name+" up", 60*time.Second, func() bool {
 		st, err := s.c.Status(context.Background())
@@ -134,7 +135,7 @@ func startLive(t *testing.T, exe, dir, name string) *liveST {
 		return err == nil && st.MyID != ""
 	})
 	if s.id != ownID {
-		t.Fatalf("%s: the API at %s is device %s, not this instance (%s)", name, s.c.base, s.id, ownID)
+		t.Fatalf("%s: the API at %s is device %s, not this instance (%s)", name, s.c.BaseURL(), s.id, ownID)
 	}
 	return s
 }
@@ -173,7 +174,7 @@ func connected(c *syncthing.Client, id string) bool {
 func pendingHas(c *syncthing.Client, id string) (syncthing.PendingDevice, bool) {
 	ps, _ := c.PendingDevices(context.Background())
 	for _, p := range ps {
-		if sameDevice(p.DeviceID, id) {
+		if syncthing.SameDevice(p.DeviceID, id) {
 			return p, true
 		}
 	}
@@ -205,9 +206,9 @@ func TestLivePairing(t *testing.T) {
 	// 1. On A: Add device with B's ID as typed by a person (lower case, no
 	// dashes), a fixed address (no discovery here), sharing the folder.
 	typed := strings.ToLower(strings.ReplaceAll(b.id, "-", " "))
-	chk := checkDeviceID(typed)
+	chk := syncthing.CheckDeviceID(typed)
 	if !chk.OK || chk.ID != b.id {
-		t.Fatalf("checkDeviceID(%q) = %+v", typed, chk)
+		t.Fatalf("syncthing.CheckDeviceID(%q) = %+v", typed, chk)
 	}
 	defsA, err := a.c.DefaultDevice(ctx)
 	if err != nil {
