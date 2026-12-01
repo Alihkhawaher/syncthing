@@ -7,6 +7,18 @@ file; a release can't be made without one (`release-fork.ps1` refuses).
 
 Upstream Syncthing's own changes are in its release notes: https://github.com/syncthing/syncthing/releases
 
+## v2.1.7-win.5 (2026-12-01)
+
+### Repository
+
+- **A clear layout.** The root holds only the fork: `engine/` (Syncthing itself, laid out exactly as
+  upstream has it, with the fork's engine changes), `tray/` (the app and the installer), and the README,
+  changelog, FORK.md and licence. A later Syncthing release is merged into `engine/` with
+  `git merge -Xsubtree=engine` (tested with upstream's 19 newer commits: clean).
+- **The app tidied into packages:** `tray/cmd/` (the two programs), `tray/internal/app` (the app) and
+  `tray/internal/syncthing` (talking to Syncthing), instead of 67 files in one folder. The setup program
+  is now its own command. No change in behaviour; every test passes.
+
 ## v2.1.7-win.4 (2026-12-01)
 
 ### Syncthing
