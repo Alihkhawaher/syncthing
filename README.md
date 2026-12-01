@@ -1,30 +1,48 @@
-# Syncthing, lighter on Windows: change journal, low disk priority, conflicts, native tray
+# Syncthing for Windows: all in one, performance first
 
-This fork of [Syncthing](https://github.com/syncthing/syncthing) (based on v2.1.7) makes it quiet on large
-Windows folders and replaces SyncTrayzor with a native tray app. Everything else is upstream Syncthing,
-fully compatible with other devices running the normal version.
+This fork of [Syncthing](https://github.com/syncthing/syncthing) (based on v2.1.7) is Syncthing for
+Windows in one package: the sync engine, a native app to run and manage it, and an installer. It is
+built to stay out of your way on large folders. Everything else is upstream Syncthing, fully compatible
+with devices running the normal version.
 
 ![Syncthing Tray: overview](tray/docs/screenshots/overview.png)
 
-## What's new
+## 1. All in one: engine, app and installer
 
-**No more full scans at every start.** Upstream walks every file of every folder each time Syncthing
-starts (half an hour for 300,000 files). This fork reads the NTFS change journal instead and scans only
-what changed while it was off: on a 300k-file folder, start-up went from 28 minutes to 14 seconds. The
-journal also replaces the Windows file watcher, so a burst of changes no longer overflows into a full
-rescan. No admin rights needed. Opt in with `STUSNJOURNAL=1`.
+One download, `SyncthingTray-Setup-<version>.exe`: run it, choose the folder and the icons, Install. No
+admin rights, no separate tray program, no web browser needed for everyday use, uninstall from Settings >
+Apps. The app covers what you need without opening Syncthing's web page:
 
-**Low disk priority, not just low CPU priority.** Upstream's low priority only lowers the CPU class,
-so scans and syncs can still make a PC stutter. This fork also lowers disk and memory priority.
+- **Folders**: add, share and remove folders, versioning and options in plain words, folders other
+  devices offer.
+- **Ignore lists** you can read: every pattern explained, ready-made lists, a path tester.
+- **Devices**: connect a PC or phone in three steps (this PC's ID with a QR code, paste or pick the other
+  device, accept its request).
+- **Conflicts**: both versions side by side, a line-by-line comparison, one-click fixes. Nothing is ever
+  deleted: replaced files are set aside in the folder's `.stversions`.
+- **Activity**, the tray icon, **light and dark** themes, and **at most one notification a day**.
 
-**Conflicts you can see and fix.** A conflicts API lists every conflict copy instantly from the index
-(not by walking the folder), serves both versions for comparison, and resolves them: keep the current
-file, use the other version, or keep both. Nothing is ever deleted: replaced files are set aside in the
-folder's `.stversions`, moves never overwrite, and a file that changed after you looked at it is left
-alone.
+## 2. Performance first
 
-**Syncthing Tray** replaces SyncTrayzor: a small native app in Go, with no embedded browser. It runs
-Syncthing, shows its state in the notification area, and has a window with:
+Every change was measured on a real PC syncing a 300,000-file folder between two Windows PCs.
+
+| | Upstream Syncthing + SyncTrayzor | This fork |
+|---|---|---|
+| Start-up | Walks every file of every folder: **28 minutes** | Reads the NTFS change journal, scans only what changed while off: **14 seconds** |
+| Watching for changes | Windows file watcher; a burst of changes overflows into a full rescan | The change journal: nothing to overflow |
+| "How far is the other device" (shown after every change) | Recounts the whole folder each time: **4.0 s** of CPU (3.2 s on a 150k-file folder), so Syncthing sat at **10-12% of the PC** while syncing | Running totals, updated with each change: **under 1 ms**, the same answer (checked on the real index) |
+| Listing the files to download (before every pull) | Reads every entry of the folder: **8-13 s** to find 2 files | A small index of only the needed files: **under 1 ms** |
+| Listing conflicts | Walks the folder on disk (2-6 s from the index) | Kept current from the index: **70-120 ms** for 82 conflicts |
+| Tray app | Chromium-based SyncTrayzor: up to **a whole CPU core** while Syncthing is busy | Native Go app: **16 ms of CPU per idle minute** (0.003%), 21 MB |
+| Disk priority | Low CPU priority only; scans can still make the PC stutter | Low CPU, **disk and memory** priority |
+| Notifications | Several sync-error pop-ups a minute while a file retries | At most one a day (a setting) |
+
+How each one works, and the tests behind it: [FORK.md](FORK.md).
+
+## The app
+
+Syncthing Tray, a small native app in Go with no embedded browser. It runs Syncthing, shows its state in
+the notification area, and has a window with:
 
 | | |
 |---|---|
@@ -34,9 +52,6 @@ Syncthing, shows its state in the notification area, and has a window with:
 | ![Conflicts](tray/docs/screenshots/conflicts.png) | **Conflicts**: every conflict copy with both versions side by side, a line-by-line comparison, and one-click fixes for one file or a selection. |
 | ![Activity](tray/docs/screenshots/activity.png) | **Activity**: what changed recently, on this PC and on your other devices, as a table with filters; problems are marked with their reason. |
 | ![Settings](tray/docs/screenshots/settings.png) | **Settings**: start with Windows, run or attach to Syncthing, notification limits (at most one a day by default), and the engine's options. |
-
-It idles at about 0% CPU (SyncTrayzor used up to a whole core on a busy folder), notifies at most once a
-day, and installs into one folder with `sttray.exe install`.
 
 Screenshots show made-up data (`sttray.exe --demo`).
 

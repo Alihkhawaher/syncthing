@@ -76,7 +76,9 @@ func (s *folderDB) needSizeLocal() (db.Counts, error) {
 	return summarizeCounts(res), nil
 }
 
-func (s *folderDB) needSizeRemote(device protocol.DeviceID) (db.Counts, error) {
+// needSizeRemoteFull is the original count over every file (fork: the
+// reference for needSizeRemote, and its fallback).
+func (s *folderDB) needSizeRemoteFull(device protocol.DeviceID) (db.Counts, error) {
 	var res []countsRow
 	// See neededGlobalFilesRemote for commentary as that is the same query without summing
 	if err := s.stmt(`

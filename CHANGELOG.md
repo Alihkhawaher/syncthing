@@ -7,6 +7,26 @@ file; a release can't be made without one (`release-fork.ps1` refuses).
 
 Upstream Syncthing's own changes are in its release notes: https://github.com/syncthing/syncthing/releases
 
+## v2.1.7-win.4 (2026-12-01)
+
+### Syncthing
+
+- **No more recounting the whole folder after every change.** How far each other device is (its
+  completion, and its list of files still to send) is now kept as running totals, updated in the same
+  database transaction as each change. Upstream recounted every file of the folder for it after every
+  change: 4 s of CPU on a 300,000-file folder, which kept Syncthing at 10-12% of the PC while syncing.
+  Reading the totals takes under a millisecond and gives exactly the same answer (checked on that real
+  index, and after every step of thousands of random changes, drops, resets, device removals and
+  clean-ups). The first start with this version builds the totals once (about 12 s for 300,000 files);
+  they are rebuilt the same way after an unclean shutdown. No protocol change. FORK.md section 5.
+- **The list of files to download no longer reads the whole folder.** Before every pull Syncthing lists
+  the files this PC needs; on a 300,000-file folder that read every entry (8-13 s to find 2 files). A
+  small index holds only the needed entries and the list is built from them: under 1 ms.
+
+### Docs
+
+- README: the fork's two points, all in one and performance first, with the measured numbers.
+
 ## v2.1.7-win.3 (2026-12-01)
 
 ### Syncthing Tray

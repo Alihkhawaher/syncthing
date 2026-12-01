@@ -56,6 +56,12 @@ func openFolderDB(folder, path string, deleteRetention time.Duration) (*folderDB
 	fdb.localDeviceIdx, _ = fdb.deviceIdxLocked(protocol.LocalDeviceID)
 	fdb.tplInput["LocalDeviceIdx"] = fdb.localDeviceIdx
 
+	// Fork: reuse or rebuild what each remote device needs (FORK.md section 5).
+	if err := fdb.openRemoteNeed(); err != nil {
+		fdb.baseDB.Close()
+		return nil, err
+	}
+
 	return fdb, nil
 }
 
@@ -97,6 +103,14 @@ func openFolderDBForMigration(folder, path string, deleteRetention time.Duration
 func (s *folderDB) deviceIdxLocked(deviceID protocol.DeviceID) (int64, error) {
 	devStr := deviceID.String()
 	var idx int64
+	// Fork: a remote device seen for the first time needs every global
+	// file; its remote_need rows are built with it (folderdb_remoteneed.go).
+	if deviceID != protocol.LocalDeviceID {
+		if s.stmt(`SELECT idx FROM devices WHERE device_id = ?`).Get(&idx, devStr) == nil {
+			return idx, nil
+		}
+		return s.newRemoteDeviceIdxLocked(devStr)
+	}
 	if err := s.stmt(`
 		INSERT INTO devices(device_id)
 		VALUES (?)

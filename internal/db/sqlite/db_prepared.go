@@ -12,6 +12,11 @@ type txPreparedStmts struct {
 	*sqlx.Tx
 
 	stmts map[string]*sqlx.Stmt
+
+	// Fork: the folder's remote devices, read once per transaction
+	// (folderdb_remoteneed.go).
+	remoteDevices       []int64
+	remoteDevicesLoaded bool
 }
 
 func (p *txPreparedStmts) Preparex(query string) (*sqlx.Stmt, error) {

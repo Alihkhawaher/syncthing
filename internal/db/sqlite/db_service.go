@@ -226,7 +226,14 @@ func garbageCollectOldDeletedLocked(ctx context.Context, fdb *folderDB) error {
 	// them) and they were deleted more than MaxDeletedFileAge ago.
 	// Keep the local high-water mark reachable by the index sender.
 	l.DebugContext(ctx, "Forgetting deleted files", "retention", fdb.deleteRetention)
-	res, err := fdb.stmt(`
+	// Fork: in one transaction with the remote need fingerprint
+	// (folderdb_remoteneed.go); the delete triggers keep the rows current.
+	tx, err := fdb.sql.BeginTxx(ctx, nil)
+	if err != nil {
+		return wrap(err)
+	}
+	defer tx.Rollback() //nolint:errcheck
+	res, err := tx.Exec(fdb.expandTemplateVars(`
 		DELETE FROM files
 		WHERE deleted
 			AND modified != ?
@@ -235,8 +242,14 @@ func garbageCollectOldDeletedLocked(ctx context.Context, fdb *folderDB) error {
 			AND sequence NOT IN (
 				SELECT sequence FROM indexids WHERE device_idx = {{.LocalDeviceIdx}}
 			)
-	`).Exec(recvEncModified, time.Now().Add(-fdb.deleteRetention).UnixNano())
+	`), recvEncModified, time.Now().Add(-fdb.deleteRetention).UnixNano())
 	if err != nil {
+		return wrap(err)
+	}
+	if err := stampRemoteNeedLocked(tx); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
 		return wrap(err)
 	}
 	if aff, err := res.RowsAffected(); err == nil {

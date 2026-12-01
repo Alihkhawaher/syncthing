@@ -86,6 +86,7 @@ func openBase(path string, maxOpenConns, maxIdleConns int, pragmas, schemaScript
 			"FlagLocalRemoteInvalid": protocol.FlagLocalRemoteInvalid,
 			"LocalInvalidFlags":      protocol.LocalInvalidFlags,
 			"SyncthingVersion":       build.LongVersion,
+			"LocalDeviceIDString":    protocol.LocalDeviceID.String(), // fork: 45-remote-need.sql
 		},
 	}
 

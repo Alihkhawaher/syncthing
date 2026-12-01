@@ -176,6 +176,9 @@ func (s *folderDB) Update(device protocol.DeviceID, fs []protocol.FileInfo, opti
 		}
 	}
 
+	if err := stampRemoteNeedLocked(tx); err != nil { // fork: folderdb_remoteneed.go
+		return err
+	}
 	if err := tx.Commit(); err != nil {
 		return wrap(err)
 	}
@@ -209,6 +212,9 @@ func (s *folderDB) DropDevice(device protocol.DeviceID) error {
 		return wrap(err)
 	}
 
+	if err := stampRemoteNeedLocked(tx); err != nil { // fork: folderdb_remoteneed.go
+		return err
+	}
 	return wrap(tx.Commit())
 }
 
@@ -258,6 +264,12 @@ func (s *folderDB) DropAllFiles(device protocol.DeviceID) error {
 	if err := s.recalcGlobalForFolder(txp); err != nil {
 		return wrap(err)
 	}
+
+	// Fork: the remote need rows followed through the delete triggers and
+	// the recalculation above.
+	if err := stampRemoteNeedLocked(tx); err != nil {
+		return err
+	}
 	return wrap(tx.Commit())
 }
 
@@ -304,6 +316,9 @@ func (s *folderDB) DropFilesNamed(device protocol.DeviceID, names []string) erro
 		}
 	}
 
+	if err := stampRemoteNeedLocked(tx); err != nil { // fork: folderdb_remoteneed.go
+		return err
+	}
 	return wrap(tx.Commit())
 }
 
@@ -451,7 +466,7 @@ func (s *folderDB) recalcGlobalForFolder(txp *txPreparedStmts) error {
 func (s *folderDB) recalcGlobalForFile(txp *txPreparedStmts, file string) error {
 	//nolint:sqlclosecheck
 	selStmt, err := txp.Preparex(`
-		SELECT n.name, f.device_idx, f.sequence, f.modified, v.version, f.deleted, f.local_flags FROM files f
+		SELECT n.name, f.name_idx, f.device_idx, f.sequence, f.modified, v.version, f.version_idx, f.type, f.size, f.deleted, f.local_flags FROM files f
 		INNER JOIN file_versions v ON v.idx = f.version_idx
 		INNER JOIN file_names n ON n.idx = f.name_idx
 		WHERE n.name = ?
@@ -464,8 +479,8 @@ func (s *folderDB) recalcGlobalForFile(txp *txPreparedStmts, file string) error 
 		return wrap(err)
 	}
 	if len(es) == 0 {
-		// shouldn't happen
-		return nil
+		// No entries left (DropFilesNamed): no device needs it (fork).
+		return s.dropRemoteNeedForNameLocked(txp, file)
 	}
 
 	// Sort the entries; the global entry is at the head of the list
@@ -519,7 +534,8 @@ func (s *folderDB) recalcGlobalForFile(txp *txPreparedStmts, file string) error 
 		return wrap(err)
 	}
 
-	return nil
+	// Fork: what each remote device needs of this file (folderdb_remoteneed.go).
+	return s.setRemoteNeedLocked(txp, global.NameIdx, es, global)
 }
 
 func (s *DB) folderIdxLocked(folderID string) (int64, error) {
@@ -542,10 +558,13 @@ func (s *DB) folderIdxLocked(folderID string) (int64, error) {
 
 type fileRow struct {
 	Name       string
+	NameIdx    int64 `db:"name_idx"`
 	Version    dbVector
+	VersionIdx int64 `db:"version_idx"`
 	DeviceIdx  int64 `db:"device_idx"`
 	Sequence   int64
 	Modified   int64
+	Type       protocol.FileInfoType
 	Size       int64
 	LocalFlags protocol.FlagLocal `db:"local_flags"`
 	Deleted    bool

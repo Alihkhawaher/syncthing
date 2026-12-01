@@ -11,6 +11,8 @@ re-run the tests.
 3. A conflicts API: list, compare and resolve conflict copies straight from the index.
 4. **Syncthing Tray** (`tray/`): a light native tray app replacing SyncTrayzor. See
    [tray/README.md](tray/README.md).
+5. Remote device completion kept as running totals, instead of recounting the whole folder after every
+   change.
 
 ## 1. NTFS change journal (opt in: `STUSNJOURNAL=1`)
 
@@ -80,6 +82,83 @@ Code: `lib/api/api_conflicts.go`, `lib/osutil/movenoreplace_windows.go`, `lib/mo
 A native Windows tray app in Go (Gio, no embedded browser), in `tray/` with its own module. It runs
 Syncthing, shows its state in the notification area, notifies about conflicts and errors, and resolves
 conflicts with a side-by-side comparison. Details, settings and screenshots: [tray/README.md](tray/README.md).
+
+## 5. Remote device completion as running totals (spec)
+
+**Problem.** Syncthing shows how far each other device is ("OFFICE-PC 99.98%"), and recalculates it after
+every index change (the folder summary). For this device that is cheap: the `counts` table is kept current
+by triggers. For a remote device upstream v2 recounts from scratch: one SQL query over every global file,
+checking that device's copy of each (`needSizeRemote`). On a 300,000-file folder that is 4 s of CPU, run
+again after every batch of changes as often as the summary loop's 30% budget allows. A folder with steady
+small changes (logs, databases, settings files) keeps Syncthing at about 10% of the PC while syncing, and
+the GUI's remote "out of sync items" list (`neededGlobalFilesRemote`) runs the same scan. Measured
+2026-12-01: CPU profile 70% `CountNeed` → `needSizeRemote`, 22% the puller.
+
+The disk is not involved: the NTFS change journal already finds changed files, and devices already send
+each other only changed index entries. The waste is the recount inside the local database.
+
+**Fix.** Keep, per remote device, the set of files it needs, updated in the same transaction as the
+change that alters it, and per-device totals of that set updated by triggers, the same way `counts` works
+for this device. Completion and the remote need list then read the totals and the set instead of
+scanning. No protocol change: devices running stock Syncthing are unaffected.
+
+**Definition (unchanged from upstream).** Remote device D needs file N when N's global version G is
+valid (no invalid local flags) and either
+- G is not deleted and D has no entry for N with G's exact version (`version_idx`), or
+- G is deleted and D has a valid, not-deleted entry for N.
+
+It depends only on the entries of N itself, so it can be decided per file.
+
+**Data** (`sql/schema/folder/45-remote-need.sql`):
+- `remote_need(device_idx, name_idx, type, size, deleted)`: one row per (remote device, file it needs),
+  type/size/deleted of G. Primary key (device_idx, name_idx); deleted with the device (cascade).
+- `remote_need_counts(device_idx, type, deleted, count, size)`: totals, kept by triggers on `remote_need`
+  (insert, delete, update), shaped like `counts` so `summarizeCounts` reads it unchanged.
+- Two triggers on `files`, for deletes made without a recalculation (garbage collection of old deletes,
+  an index reset): a deleted global entry takes its file's rows with it; a deleted entry of a remote
+  device re-decides that one (device, file) pair from the global entry. They and the `files_needed`
+  index are created in Go after migrations (in `openRemoteNeed`), because they use
+  `files.name_idx`, which older schemas only get from a migration.
+
+**Every write path, and how it stays exact:**
+- `Update` (local or remote index entries): each entry already goes through `recalcGlobalForFile(N)`,
+  which now also sets N's `remote_need` row for every remote device from the entries it has just read.
+- `DropFilesNamed`: same, per name; a name with no entries left loses its rows.
+- `DropAllFiles(D)` (index reset): the delete triggers re-decide D's pairs; names whose global was D's
+  are recalculated by `recalcGlobalForFolder` as before.
+- `DropDevice(D)`: D's rows go with the device (cascade; the trigger skips a device being removed);
+  recalculated names as above.
+- New device (first time its index is seen): its rows are built with one full query, in the same
+  transaction that adds it. A device the folder database has never seen has no entries, so it needs
+  every valid, not-deleted global file: read from the existing `counts` totals, no scan.
+- Garbage collection: the delete triggers, in one transaction with the fingerprint.
+
+**Crash and stock-Syncthing safety.** The rows are written in the same transaction as the change, so a
+crash or power cut cannot leave them behind. Every write transaction also stores a fingerprint of the
+files and devices tables (highest sequence, number of entries from `counts`, highest device index,
+number of devices: all cheap to read). At open the rows are rebuilt from scratch (one full query per
+remote device: 12 s for 300,000 files) only if the fingerprint no longer matches: the first start with
+this version, or after something that does not keep the rows (stock Syncthing) changed the database.
+
+**Proof.** `TestRemoteNeedMatchesFullQueries` compares the totals, the need list (whole and in ordered
+pages) and this device's own need list with the original full queries (kept as `needSizeRemoteFull`
+and `neededGlobalFilesRemoteFull`) after every one of 2,400 random steps: updates, conflicts, invalid
+entries, drops, index resets, device removal, garbage collection, reopening, a database changed by
+another program, and a device never seen. `TestRemoteNeedRealDB` does the same on a copy of a real
+300,000-file index (identical; under 1 ms against 7 s). Reviewed by Fable; its findings (an upgrade path
+from old schemas, the never-seen device, rebuilds after unclean shutdowns, redundant work on index
+resets, a fingerprint blind spot) are fixed.
+
+Code: `internal/db/sqlite/folderdb_remoteneed.go`, `sql/schema/folder/45-remote-need.sql`,
+`recalcGlobalForFile` in `folderdb_update.go`.
+
+**The same scan in this device's own need list.** The puller lists the files this device needs before
+every pull (`neededGlobalFilesLocal`). That query filters on the Needed bit, which had no index, and its
+join let SQLite walk every name of the folder in name order: 8-13 s on the 300,000-file index to find 2
+files (measured on a copy of it). Now a partial index holds only the entries with the Needed bit
+(`files_needed`, created in `openRemoteNeed`), and the query finds those entries first (a `MATERIALIZED`
+CTE) and joins and sorts only them: 0.05-0.55 ms for every pull order. The remote need list is written
+the same way.
 
 ## Building (Windows)
 

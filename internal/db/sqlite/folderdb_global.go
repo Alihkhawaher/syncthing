@@ -138,17 +138,27 @@ func (s *folderDB) AllNeededGlobalFiles(device protocol.DeviceID, order config.P
 
 func (s *folderDB) neededGlobalFilesLocal(selectOpts string, limit, offset int) (iter.Seq[protocol.FileInfo], func() error) {
 	// Select all the non-ignored files with the need bit set.
+	//
+	// Fork: the needed entries are found first (through the files_needed
+	// partial index) and only they are joined and sorted. Joined directly,
+	// SQLite walks every name of the folder in order to sort by name: 8-13 s
+	// on a 300,000-file folder, before every pull (FORK.md section 5).
 	it, errFn := iterStructs[indirectFI](s.stmt(`
-		SELECT fi.fiprotobuf, bl.blprotobuf, n.name, g.size, g.modified FROM fileinfos fi
-		INNER JOIN files g on fi.sequence = g.sequence
+		WITH g AS MATERIALIZED (
+			SELECT sequence, name_idx, size, modified, blocklist_hash FROM files
+			WHERE local_flags & {{.FlagLocalNeeded}} != 0 AND local_flags & {{.FlagLocalIgnored}} = 0
+		)
+		SELECT fi.fiprotobuf, bl.blprotobuf, n.name, g.size, g.modified FROM g
+		INNER JOIN fileinfos fi ON fi.sequence = g.sequence
 		LEFT JOIN blocklists bl ON bl.blocklist_hash = g.blocklist_hash
 		INNER JOIN file_names n ON g.name_idx = n.idx
-		WHERE g.local_flags & {{.FlagLocalIgnored}} = 0 AND g.local_flags & {{.FlagLocalNeeded}} != 0
 	`+selectOpts).Queryx(limit, offset))
 	return itererr.Map(it, errFn, indirectFI.FileInfo)
 }
 
-func (s *folderDB) neededGlobalFilesRemote(device protocol.DeviceID, selectOpts string, limit, offset int) (iter.Seq[protocol.FileInfo], func() error) {
+// neededGlobalFilesRemoteFull is the original list over every file (fork:
+// the reference for neededGlobalFilesRemote, and its fallback).
+func (s *folderDB) neededGlobalFilesRemoteFull(device protocol.DeviceID, selectOpts string, limit, offset int) (iter.Seq[protocol.FileInfo], func() error) {
 	// Select:
 	//
 	// - all the valid, non-deleted global files that don't have a
