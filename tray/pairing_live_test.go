@@ -197,7 +197,7 @@ func TestLivePairing(t *testing.T) {
 	t.Logf("A = %s, B = %s", a.id, b.id)
 
 	// The test folder on A (the Folders page's job; set up here directly).
-	if err := a.c.post(ctx, "/rest/config/folders", map[string]any{
+	if err := a.c.Post(ctx, "/rest/config/folders", map[string]any{
 		"id": "pairtest", "label": "Pair test", "path": a.data, "fsWatcherEnabled": false, "rescanIntervalS": 5,
 	}, nil); err != nil {
 		t.Fatal(err)
@@ -267,7 +267,7 @@ func TestLivePairing(t *testing.T) {
 	})
 
 	// 3. B accepts the shared folder (Folders page's job) into its own path.
-	if err := b.c.post(ctx, "/rest/config/folders", map[string]any{
+	if err := b.c.Post(ctx, "/rest/config/folders", map[string]any{
 		"id": "pairtest", "label": "Pair test", "path": b.data, "fsWatcherEnabled": false, "rescanIntervalS": 5,
 		"devices": []map[string]string{{"deviceID": a.id}},
 	}, nil); err != nil {
