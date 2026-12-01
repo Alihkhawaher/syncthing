@@ -26,7 +26,7 @@ var pageNames = map[string]page{
 }
 
 // version is the fork's release (e.g. v2.1.7-win.1), set at build time with
-// -ldflags "-X main.version=..." by release-fork.ps1; "dev" otherwise.
+// -ldflags "-X main.version=..." by tools/release-fork.ps1; "dev" otherwise.
 var version = "dev"
 
 func trayMain() {

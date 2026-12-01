@@ -280,8 +280,8 @@ go test .
 ```
 
 No C compiler needed. The setup program is built from this same folder with `-tags setup`, after
-putting `sttray.exe` and `syncthing.exe` into `setup_payload.zip` here (git-ignored); `release-fork.ps1`
-does both. Its screenshot: `STTRAY_SHOTS_OUT=docs\screenshots go test -run SetupScreenshot .`
+putting `sttray.exe` and `syncthing.exe` into `setup_payload.zip` here (git-ignored);
+`tools\release-fork.ps1` does both (and makes the release: see FORK.md). Its screenshot: `STTRAY_SHOTS_OUT=docs\screenshots go test -run SetupScreenshot .`
 
 **Screenshots** always use made-up data, because this repository is public: copy the build to
 `sttray-demo.exe` (so its window can be told apart from a running tray), run

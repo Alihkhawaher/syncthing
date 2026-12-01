@@ -1,8 +1,8 @@
 # Makes a release of this fork on GitHub: builds syncthing.exe and sttray.exe stamped with the
 # version, zips them, tags main and publishes the release with that version's CHANGELOG.md section.
 #
-#   pwsh -File release-fork.ps1 -Version v2.1.7-win.2            # build, tag, publish
-#   pwsh -File release-fork.ps1 -Version v2.1.7-win.2 -DryRun    # build and show the notes only
+#   pwsh -File tray\tools\release-fork.ps1 -Version v2.1.7-win.2            # build, tag, publish
+#   pwsh -File tray\tools\release-fork.ps1 -Version v2.1.7-win.2 -DryRun    # build and show the notes only
 #
 # Before running: add "## <version> (<date>)" with its changes to CHANGELOG.md, commit and push.
 # Needs Go, a MinGW gcc (CGO for SQLite) and the GitHub CLI signed in. Output: bin\release\<version>\.
@@ -11,7 +11,9 @@ param(
     [switch] $DryRun
 )
 $ErrorActionPreference = 'Stop'
-Set-Location $PSScriptRoot
+# The repository root, two levels above this script (tray\tools).
+$root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+Set-Location $root
 
 if ($Version -notmatch '^v\d+\.\d+\.\d+-win\.\d+$') {
     throw "Version must look like v2.1.7-win.1 (upstream release, then -win.<n>), got '$Version'"
@@ -53,7 +55,7 @@ if ($head -ne (git rev-parse origin/main).Trim()) { throw 'main is not the same 
 if (git tag -l $Version) { throw "Tag $Version already exists." }
 
 # --- build ---
-$out = Join-Path $PSScriptRoot "bin\release\$Version"
+$out = Join-Path $root "bin\release\$Version"
 New-Item -ItemType Directory -Force $out | Out-Null
 Get-ChildItem $out | Remove-Item -Force
 
@@ -104,7 +106,7 @@ Compress-Archive -Path (Join-Path $out '*') -DestinationPath $zip -CompressionLe
 # The setup program: the same two programs inside, in a zip the setup build embeds.
 Write-Host "Building the setup program ..."
 $setup = Join-Path $out "SyncthingTray-Setup-$Version.exe"
-$payload = Join-Path $PSScriptRoot 'tray\setup_payload.zip'
+$payload = Join-Path $root 'tray\setup_payload.zip'
 Compress-Archive -Path (Join-Path $out 'sttray.exe'), (Join-Path $out 'syncthing.exe') -DestinationPath $payload -Force
 try {
     Invoke-Checked 'setup build' {

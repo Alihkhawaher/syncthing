@@ -6,6 +6,12 @@ Syncthing v2.1.7 with Windows changes and a native tray app, on `main`. Everythi
 release: `git fetch upstream --tags`, then `git merge v2.1.x` (the release tag) into `main`, rebuild and
 re-run the tests.
 
+Upstream root files the fork does not use (Docker files, service configs, community files, release-note
+drafts) are moved into [upstream/](upstream/README.md), not deleted, so the root stays short. Git follows
+the moves when merging, so upstream's edits land there; a file upstream adds at the root again is moved
+the same way. The fork's own root files are `README.md`, `FORK.md` and `CHANGELOG.md`; everything else
+the fork adds is in `tray/`.
+
 1. NTFS change journal: no full folder walk at start-up, no watcher overflows.
 2. Low I/O and memory priority, not just low CPU priority.
 3. A conflicts API: list, compare and resolve conflict copies straight from the index.
@@ -196,7 +202,7 @@ Versions are `v<Syncthing release>-win.<n>` (e.g. `v2.1.7-win.1`), published on
 and the changelog. Each release's notes are its section of [CHANGELOG.md](CHANGELOG.md).
 
 To make one: add `## <version> (<date>)` with what changed to `CHANGELOG.md`, commit and push to `main`,
-then run `pwsh -File release-fork.ps1 -Version <version>` (`-DryRun` builds and shows the notes without
+then run `pwsh -File tray\tools\release-fork.ps1 -Version <version>` (`-DryRun` builds and shows the notes without
 publishing). It refuses without a changelog section, with uncommitted changes, or if `main` differs from
 GitHub; it builds both programs stamped with the version (into `bin\release\<version>\`), tags `main`
 and publishes the release with checksums.
