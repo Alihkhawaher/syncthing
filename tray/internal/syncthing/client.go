@@ -1,4 +1,4 @@
-package main
+package syncthing
 
 import (
 	"bytes"
@@ -26,6 +26,12 @@ type Client struct {
 	long   *http.Client // event long-polls
 }
 
+// NewClientAt is a client for the Syncthing at baseURL (e.g. a test server),
+// using hc for every request.
+func NewClientAt(baseURL, apiKey string, hc *http.Client) *Client {
+	return &Client{base: baseURL, apiKey: apiKey, http: hc, long: hc}
+}
+
 type stConfigXML struct {
 	GUI struct {
 		TLS     bool   `xml:"tls,attr"`
@@ -34,7 +40,7 @@ type stConfigXML struct {
 	} `xml:"gui"`
 }
 
-func newClient(home string) (*Client, error) {
+func NewClient(home string) (*Client, error) {
 	bs, err := os.ReadFile(filepath.Join(home, "config.xml"))
 	if err != nil {
 		return nil, err
@@ -101,11 +107,11 @@ func (c *Client) do(ctx context.Context, hc *http.Client, method, path string, b
 	return json.NewDecoder(resp.Body).Decode(out)
 }
 
-func (c *Client) get(ctx context.Context, path string, out any) error {
+func (c *Client) Get(ctx context.Context, path string, out any) error {
 	return c.do(ctx, c.http, http.MethodGet, path, nil, out)
 }
 
-func (c *Client) post(ctx context.Context, path string, body, out any) error {
+func (c *Client) Post(ctx context.Context, path string, body, out any) error {
 	return c.do(ctx, c.http, http.MethodPost, path, body, out)
 }
 
@@ -160,15 +166,15 @@ type FolderStatus struct {
 
 type Connections struct {
 	Connections map[string]struct {
-		Connected     bool    `json:"connected"`
-		Paused        bool    `json:"paused"`
-		Address       string  `json:"address"`
-		Type          string  `json:"type"`
-		InBytesTotal  int64   `json:"inBytesTotal"`
-		OutBytesTotal int64   `json:"outBytesTotal"`
-		At            string  `json:"at"`
-		ClientVersion string  `json:"clientVersion"`
-		IsLocal       bool    `json:"isLocal"`
+		Connected     bool   `json:"connected"`
+		Paused        bool   `json:"paused"`
+		Address       string `json:"address"`
+		Type          string `json:"type"`
+		InBytesTotal  int64  `json:"inBytesTotal"`
+		OutBytesTotal int64  `json:"outBytesTotal"`
+		At            string `json:"at"`
+		ClientVersion string `json:"clientVersion"`
+		IsLocal       bool   `json:"isLocal"`
 	} `json:"connections"`
 }
 
@@ -179,15 +185,15 @@ type Completion struct {
 }
 
 type Conflict struct {
-	Folder           string    `json:"folder"`
-	FolderLabel      string    `json:"folderLabel"`
-	Conflict         string    `json:"conflict"`
-	Original         string    `json:"original"`
-	Time             time.Time `json:"time"`
-	Device           string    `json:"device"`
-	DeviceName       string    `json:"deviceName"`
-	Size             int64     `json:"size"`
-	Modified         time.Time `json:"modified"`
+	Folder             string    `json:"folder"`
+	FolderLabel        string    `json:"folderLabel"`
+	Conflict           string    `json:"conflict"`
+	Original           string    `json:"original"`
+	Time               time.Time `json:"time"`
+	Device             string    `json:"device"`
+	DeviceName         string    `json:"deviceName"`
+	Size               int64     `json:"size"`
+	Modified           time.Time `json:"modified"`
 	OriginalExists     bool      `json:"originalExists"`
 	OriginalSize       int64     `json:"originalSize"`
 	OriginalModified   time.Time `json:"originalModified"`
@@ -204,7 +210,7 @@ type ResolveItem struct {
 	ConflictSize     *int64     `json:"conflictSize,omitempty"`
 }
 
-func resolveItemFor(c Conflict, action string) ResolveItem {
+func ResolveItemFor(c Conflict, action string) ResolveItem {
 	it := ResolveItem{Conflict: c.Conflict, Action: action}
 	cs := c.Size
 	it.ConflictSize = &cs
@@ -233,52 +239,52 @@ type Event struct {
 // --- calls ---
 
 func (c *Client) Ping(ctx context.Context) error {
-	return c.get(ctx, "/rest/system/ping", nil)
+	return c.Get(ctx, "/rest/system/ping", nil)
 }
 
 func (c *Client) Status(ctx context.Context) (s SystemStatus, err error) {
-	err = c.get(ctx, "/rest/system/status", &s)
+	err = c.Get(ctx, "/rest/system/status", &s)
 	return
 }
 
 func (c *Client) Version(ctx context.Context) (v SystemVersion, err error) {
-	err = c.get(ctx, "/rest/system/version", &v)
+	err = c.Get(ctx, "/rest/system/version", &v)
 	return
 }
 
 func (c *Client) Config(ctx context.Context) (cfg Config, err error) {
-	err = c.get(ctx, "/rest/config", &cfg)
+	err = c.Get(ctx, "/rest/config", &cfg)
 	return
 }
 
 func (c *Client) FolderStatus(ctx context.Context, folder string) (s FolderStatus, err error) {
-	err = c.get(ctx, "/rest/db/status?folder="+url.QueryEscape(folder), &s)
+	err = c.Get(ctx, "/rest/db/status?folder="+url.QueryEscape(folder), &s)
 	return
 }
 
 func (c *Client) Connections(ctx context.Context) (s Connections, err error) {
-	err = c.get(ctx, "/rest/system/connections", &s)
+	err = c.Get(ctx, "/rest/system/connections", &s)
 	return
 }
 
 func (c *Client) Completion(ctx context.Context, device string) (s Completion, err error) {
-	err = c.get(ctx, "/rest/db/completion?device="+url.QueryEscape(device), &s)
+	err = c.Get(ctx, "/rest/db/completion?device="+url.QueryEscape(device), &s)
 	return
 }
 
 func (c *Client) Conflicts(ctx context.Context) (cs []Conflict, err error) {
-	err = c.get(ctx, "/rest/db/conflicts", &cs)
+	err = c.Get(ctx, "/rest/db/conflicts", &cs)
 	return
 }
 
 func (c *Client) ConflictContent(ctx context.Context, folder, file string) ([]byte, error) {
 	var b []byte
-	err := c.get(ctx, "/rest/db/conflicts/content?folder="+url.QueryEscape(folder)+"&file="+url.QueryEscape(file), &b)
+	err := c.Get(ctx, "/rest/db/conflicts/content?folder="+url.QueryEscape(folder)+"&file="+url.QueryEscape(file), &b)
 	return b, err
 }
 
 func (c *Client) Resolve(ctx context.Context, folder string, items []ResolveItem) (rs []ResolveResult, err error) {
-	err = c.post(ctx, "/rest/db/conflicts/resolve", map[string]any{"folder": folder, "items": items}, &rs)
+	err = c.Post(ctx, "/rest/db/conflicts/resolve", map[string]any{"folder": folder, "items": items}, &rs)
 	return
 }
 
@@ -287,12 +293,18 @@ func (c *Client) Rescan(ctx context.Context, folder string) error {
 	if folder != "" {
 		q = "?folder=" + url.QueryEscape(folder)
 	}
-	return c.post(ctx, "/rest/db/scan"+q, nil, nil)
+	return c.Post(ctx, "/rest/db/scan"+q, nil, nil)
 }
 
-func (c *Client) PauseAll(ctx context.Context) error  { return c.post(ctx, "/rest/system/pause", nil, nil) }
-func (c *Client) ResumeAll(ctx context.Context) error { return c.post(ctx, "/rest/system/resume", nil, nil) }
-func (c *Client) Shutdown(ctx context.Context) error  { return c.post(ctx, "/rest/system/shutdown", nil, nil) }
+func (c *Client) PauseAll(ctx context.Context) error {
+	return c.Post(ctx, "/rest/system/pause", nil, nil)
+}
+func (c *Client) ResumeAll(ctx context.Context) error {
+	return c.Post(ctx, "/rest/system/resume", nil, nil)
+}
+func (c *Client) Shutdown(ctx context.Context) error {
+	return c.Post(ctx, "/rest/system/shutdown", nil, nil)
+}
 
 // SetFolderPaused pauses or resumes one folder.
 func (c *Client) SetFolderPaused(ctx context.Context, folder string, paused bool) error {

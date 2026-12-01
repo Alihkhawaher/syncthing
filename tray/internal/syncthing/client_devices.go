@@ -1,4 +1,4 @@
-package main
+package syncthing
 
 import (
 	"context"
@@ -97,7 +97,7 @@ func (f DevFolder) Name() string {
 // SharedWith reports whether the folder is shared with device id.
 func (f DevFolder) SharedWith(id string) bool {
 	for _, raw := range f.Devices {
-		if sameDevice(rawDeviceID(raw), id) {
+		if SameDevice(rawDeviceID(raw), id) {
 			return true
 		}
 	}
@@ -144,19 +144,19 @@ type DeviceStats struct {
 // --- calls ---
 
 func (c *Client) DeviceConfigs(ctx context.Context) (ds []DeviceSettings, err error) {
-	err = c.get(ctx, "/rest/config/devices", &ds)
+	err = c.Get(ctx, "/rest/config/devices", &ds)
 	return
 }
 
 func (c *Client) DevFolders(ctx context.Context) (fs []DevFolder, err error) {
-	err = c.get(ctx, "/rest/config/folders", &fs)
+	err = c.Get(ctx, "/rest/config/folders", &fs)
 	return
 }
 
 // DefaultDevice is the configuration Syncthing gives a new device
 // (Settings › Defaults in the web page); the add form starts from it.
 func (c *Client) DefaultDevice(ctx context.Context) (d DeviceSettings, err error) {
-	err = c.get(ctx, "/rest/config/defaults/device", &d)
+	err = c.Get(ctx, "/rest/config/defaults/device", &d)
 	return
 }
 
@@ -165,7 +165,7 @@ func (c *Client) DefaultDevice(ctx context.Context) (d DeviceSettings, err error
 // that is already configured (POST would replace that device's whole
 // configuration).
 func (c *Client) AddDevice(ctx context.Context, d, defaults DeviceSettings) error {
-	chk := checkDeviceID(d.DeviceID)
+	chk := CheckDeviceID(d.DeviceID)
 	if !chk.OK {
 		return errors.New("not a valid device ID")
 	}
@@ -174,7 +174,7 @@ func (c *Client) AddDevice(ctx context.Context, d, defaults DeviceSettings) erro
 		return err
 	}
 	for _, e := range existing {
-		if sameDevice(e.DeviceID, chk.ID) {
+		if SameDevice(e.DeviceID, chk.ID) {
 			return fmt.Errorf("this device is already added (as %q)", e.Name)
 		}
 	}
@@ -208,7 +208,7 @@ func (c *Client) RemoveDevice(ctx context.Context, id string) error {
 // device list, keeping every other entry exactly as it was.
 func (c *Client) ShareFolderWith(ctx context.Context, folder, id string, share bool) error {
 	var f DevFolder
-	if err := c.get(ctx, "/rest/config/folders/"+url.PathEscape(folder), &f); err != nil {
+	if err := c.Get(ctx, "/rest/config/folders/"+url.PathEscape(folder), &f); err != nil {
 		return err
 	}
 	devs, changed := shareList(f.Devices, id, share)
@@ -223,7 +223,7 @@ func shareList(list []json.RawMessage, id string, share bool) ([]json.RawMessage
 	out := make([]json.RawMessage, 0, len(list)+1)
 	found := false
 	for _, raw := range list {
-		if sameDevice(rawDeviceID(raw), id) {
+		if SameDevice(rawDeviceID(raw), id) {
 			found = true
 			if !share {
 				continue
@@ -240,7 +240,7 @@ func shareList(list []json.RawMessage, id string, share bool) ([]json.RawMessage
 
 func (c *Client) PendingDevices(ctx context.Context) ([]PendingDevice, error) {
 	var m map[string]PendingDevice
-	if err := c.get(ctx, "/rest/cluster/pending/devices", &m); err != nil {
+	if err := c.Get(ctx, "/rest/cluster/pending/devices", &m); err != nil {
 		return nil, err
 	}
 	out := make([]PendingDevice, 0, len(m))
@@ -263,7 +263,7 @@ func (c *Client) Discovery(ctx context.Context) (map[string][]string, error) {
 	var m map[string]struct {
 		Addresses []string `json:"addresses"`
 	}
-	if err := c.get(ctx, "/rest/system/discovery", &m); err != nil {
+	if err := c.Get(ctx, "/rest/system/discovery", &m); err != nil {
 		return nil, err
 	}
 	out := make(map[string][]string, len(m))
@@ -274,7 +274,7 @@ func (c *Client) Discovery(ctx context.Context) (map[string][]string, error) {
 }
 
 func (c *Client) DeviceStats(ctx context.Context) (m map[string]DeviceStats, err error) {
-	err = c.get(ctx, "/rest/stats/device", &m)
+	err = c.Get(ctx, "/rest/stats/device", &m)
 	return
 }
 
@@ -301,7 +301,7 @@ func (c *Client) IgnoredDevices(ctx context.Context) ([]IgnoredDevice, error) {
 func (c *Client) IgnoreDevice(ctx context.Context, d IgnoredDevice) error {
 	err := c.editIgnored(ctx, func(list []IgnoredDevice) []IgnoredDevice {
 		for _, e := range list {
-			if sameDevice(e.DeviceID, d.DeviceID) {
+			if SameDevice(e.DeviceID, d.DeviceID) {
 				return list
 			}
 		}
@@ -325,7 +325,7 @@ func (c *Client) UnignoreDevice(ctx context.Context, id string) error {
 	return c.editIgnored(ctx, func(list []IgnoredDevice) []IgnoredDevice {
 		out := list[:0]
 		for _, e := range list {
-			if !sameDevice(e.DeviceID, id) {
+			if !SameDevice(e.DeviceID, id) {
 				out = append(out, e)
 			}
 		}
@@ -358,7 +358,7 @@ func (c *Client) editIgnored(ctx context.Context, edit func([]IgnoredDevice) []I
 
 func (c *Client) rawConfig(ctx context.Context) (map[string]json.RawMessage, error) {
 	var raw map[string]json.RawMessage
-	if err := c.get(ctx, "/rest/config", &raw); err != nil {
+	if err := c.Get(ctx, "/rest/config", &raw); err != nil {
 		return nil, err
 	}
 	if raw == nil || raw["devices"] == nil {
@@ -369,11 +369,11 @@ func (c *Client) rawConfig(ctx context.Context) (map[string]json.RawMessage, err
 
 // --- helpers for showing addresses and connections ---
 
-// parseAddresses reads the form's address field: "dynamic" (or empty) lets
+// ParseAddresses reads the form's address field: "dynamic" (or empty) lets
 // Syncthing find the device; otherwise a list of addresses, separated by
 // commas or spaces. A bare host:port gets tcp:// in front, as Syncthing
 // expects URLs.
-func parseAddresses(s string) ([]string, error) {
+func ParseAddresses(s string) ([]string, error) {
 	f := strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ' ' || r == '\n' || r == '\t' || r == ';' })
 	if len(f) == 0 {
 		return []string{"dynamic"}, nil
@@ -401,16 +401,16 @@ func parseAddresses(s string) ([]string, error) {
 	return out, nil
 }
 
-func addressesText(a []string) string {
+func AddressesText(a []string) string {
 	if len(a) == 0 {
 		return "dynamic"
 	}
 	return strings.Join(a, ", ")
 }
 
-// connKind says how a device is connected, from Syncthing's connection type
+// ConnKind says how a device is connected, from Syncthing's connection type
 // ("tcp-lan", "quic-wan", "relay-wan"...).
-func connKind(t string) string {
+func ConnKind(t string) string {
 	proto, where, _ := strings.Cut(t, "-")
 	switch {
 	case proto == "relay":
@@ -425,8 +425,8 @@ func connKind(t string) string {
 	return t
 }
 
-// hostOf drops the scheme from an address for display.
-func hostOf(a string) string {
+// HostOf drops the scheme from an address for display.
+func HostOf(a string) string {
 	if _, rest, ok := strings.Cut(a, "://"); ok {
 		return rest
 	}

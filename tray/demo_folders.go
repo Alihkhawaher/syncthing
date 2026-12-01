@@ -1,5 +1,6 @@
 package main
 
+import "github.com/Alihkhawaher/syncthing/tray/internal/syncthing"
 import (
 	"context"
 	"os"
@@ -47,7 +48,7 @@ func (s *State) loadDemoFoldersLocked(now time.Time) {
 	set("documents", "sendreceive", demoLaptop, demoNAS)
 	set("projects", "sendreceive", demoOffice, demoNAS)
 	set("photos", "sendonly", demoNAS)
-	s.pending = []PendingFolder{
+	s.pending = []syncthing.PendingFolder{
 		{ID: "design-assets", Label: "Design assets", Device: demoOffice, Time: now.Add(-25 * time.Minute)},
 	}
 }
@@ -72,7 +73,7 @@ var demoIgnoreLines = map[string][]string{
 
 type demoFolders struct {
 	mu       sync.Mutex
-	settings map[string]FolderSettings
+	settings map[string]syncthing.FolderSettings
 	ignores  map[string][]string
 }
 
@@ -82,18 +83,18 @@ func newDemoFolders(snap Snapshot) *demoFolders {
 		ids[snap.Devices[i].ID] = &snap.Devices[i]
 	}
 	demoOffice, demoNAS, demoLaptop := demoDeviceID(ids, demoOfficeName), demoDeviceID(ids, demoNASName), demoDeviceID(ids, demoLaptopName)
-	d := &demoFolders{settings: map[string]FolderSettings{}, ignores: map[string][]string{}}
-	base := FolderSettings{
+	d := &demoFolders{settings: map[string]syncthing.FolderSettings{}, ignores: map[string][]string{}}
+	base := syncthing.FolderSettings{
 		Type: "sendreceive", RescanIntervalS: 3600, FSWatcherEnabled: true, FSWatcherDelayS: 10,
-		MinDiskFree: DiskSize{Value: 1, Unit: "%"}, MaxConflicts: 10, Order: "random",
-		Versioning: Versioning{Type: "trashcan", Params: map[string]string{"cleanoutDays": "30"}, CleanupIntervalS: 3600, FSType: "basic"},
+		MinDiskFree: syncthing.DiskSize{Value: 1, Unit: "%"}, MaxConflicts: 10, Order: "random",
+		Versioning: syncthing.Versioning{Type: "trashcan", Params: map[string]string{"cleanoutDays": "30"}, CleanupIntervalS: 3600, FSType: "basic"},
 	}
-	mk := func(id, label, path string, devs ...string) FolderSettings {
-		f := base.clone()
+	mk := func(id, label, path string, devs ...string) syncthing.FolderSettings {
+		f := base.Clone()
 		f.ID, f.Label, f.Path = id, label, path
-		f.Devices = []FolderDevice{{DeviceID: snap.MyID}}
+		f.Devices = []syncthing.FolderDevice{{DeviceID: snap.MyID}}
 		for _, x := range devs {
-			f.Devices = append(f.Devices, FolderDevice{DeviceID: x})
+			f.Devices = append(f.Devices, syncthing.FolderDevice{DeviceID: x})
 		}
 		return f
 	}
@@ -101,7 +102,7 @@ func newDemoFolders(snap Snapshot) *demoFolders {
 	d.settings["projects"] = mk("projects", "Projects", `D:\Projects`, demoOffice, demoNAS)
 	ph := mk("photos", "Photos", `E:\Photos`, demoNAS)
 	ph.Type = "sendonly"
-	ph.Versioning = Versioning{Type: "", Params: map[string]string{}}
+	ph.Versioning = syncthing.Versioning{Type: "", Params: map[string]string{}}
 	d.settings["photos"] = ph
 	for k, v := range demoIgnoreLines {
 		d.ignores[k] = append([]string(nil), v...)
@@ -109,64 +110,68 @@ func newDemoFolders(snap Snapshot) *demoFolders {
 	return d
 }
 
-func (d *demoFolders) Settings(ctx context.Context, id string) (FolderSettings, error) {
+func (d *demoFolders) Settings(ctx context.Context, id string) (syncthing.FolderSettings, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	f, ok := d.settings[id]
 	if !ok {
-		return f, errDemo
+		return f, syncthing.ErrDemo
 	}
-	return f.clone(), nil
+	return f.Clone(), nil
 }
 
-func (d *demoFolders) Defaults(ctx context.Context) (FolderSettings, []string, string, error) {
-	return FolderSettings{
+func (d *demoFolders) Defaults(ctx context.Context) (syncthing.FolderSettings, []string, string, error) {
+	return syncthing.FolderSettings{
 		Path: "~", Type: "sendreceive", RescanIntervalS: 3600, FSWatcherEnabled: true, FSWatcherDelayS: 10,
-		MinDiskFree: DiskSize{Value: 1, Unit: "%"}, MaxConflicts: 10,
-		Versioning: Versioning{Params: map[string]string{}, CleanupIntervalS: 3600, FSType: "basic"},
+		MinDiskFree: syncthing.DiskSize{Value: 1, Unit: "%"}, MaxConflicts: 10,
+		Versioning: syncthing.Versioning{Params: map[string]string{}, CleanupIntervalS: 3600, FSType: "basic"},
 	}, nil, `C:\Users\Sam`, nil
 }
 
-func (d *demoFolders) Add(ctx context.Context, f FolderSettings, ignores []string) (string, error) {
-	return "", errDemo
+func (d *demoFolders) Add(ctx context.Context, f syncthing.FolderSettings, ignores []string) (string, error) {
+	return "", syncthing.ErrDemo
 }
 
 func (d *demoFolders) Patch(ctx context.Context, id string, patch map[string]any) error {
-	return errDemo
+	return syncthing.ErrDemo
 }
 
-func (d *demoFolders) Remove(ctx context.Context, id string) error { return errDemo }
+func (d *demoFolders) Remove(ctx context.Context, id string) error { return syncthing.ErrDemo }
 
-func (d *demoFolders) Stats(ctx context.Context) (map[string]FolderStats, error) {
+func (d *demoFolders) Stats(ctx context.Context) (map[string]syncthing.FolderStats, error) {
 	now := time.Now()
-	m := map[string]FolderStats{}
+	m := map[string]syncthing.FolderStats{}
 	for id, ago := range map[string]time.Duration{"documents": 12 * time.Minute, "projects": 3 * time.Minute, "photos": 41 * time.Minute} {
-		var st FolderStats
+		var st syncthing.FolderStats
 		st.LastScan = now.Add(-ago)
 		m[id] = st
 	}
 	return m, nil
 }
 
-func (d *demoFolders) Ignores(ctx context.Context, id string) (IgnoreFile, error) {
+func (d *demoFolders) Ignores(ctx context.Context, id string) (syncthing.IgnoreFile, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return IgnoreFile{Lines: append([]string(nil), d.ignores[id]...)}, nil
+	return syncthing.IgnoreFile{Lines: append([]string(nil), d.ignores[id]...)}, nil
 }
 
-func (d *demoFolders) SetIgnores(ctx context.Context, id string, lines []string) (IgnoreFile, error) {
-	return IgnoreFile{}, errDemo
+func (d *demoFolders) SetIgnores(ctx context.Context, id string, lines []string) (syncthing.IgnoreFile, error) {
+	return syncthing.IgnoreFile{}, syncthing.ErrDemo
 }
 
-func (d *demoFolders) Accept(ctx context.Context, p PendingFolder, path string, base FolderSettings) (bool, error) {
-	return false, errDemo
+func (d *demoFolders) Accept(ctx context.Context, p syncthing.PendingFolder, path string, base syncthing.FolderSettings) (bool, error) {
+	return false, syncthing.ErrDemo
 }
 
-func (d *demoFolders) Dismiss(ctx context.Context, p PendingFolder) error       { return errDemo }
-func (d *demoFolders) IgnorePending(ctx context.Context, p PendingFolder) error { return errDemo }
-func (d *demoFolders) Rescan(ctx context.Context, id string) error              { return errDemo }
+func (d *demoFolders) Dismiss(ctx context.Context, p syncthing.PendingFolder) error {
+	return syncthing.ErrDemo
+}
+func (d *demoFolders) IgnorePending(ctx context.Context, p syncthing.PendingFolder) error {
+	return syncthing.ErrDemo
+}
+func (d *demoFolders) Rescan(ctx context.Context, id string) error { return syncthing.ErrDemo }
 func (d *demoFolders) SetPaused(ctx context.Context, id string, paused bool) error {
-	return errDemo
+	return syncthing.ErrDemo
 }
 
 // demoOpen opens the page --edit-folder or --add-folder asks for.

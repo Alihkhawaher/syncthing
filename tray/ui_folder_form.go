@@ -1,5 +1,6 @@
 package main
 
+import "github.com/Alihkhawaher/syncthing/tray/internal/syncthing"
 import (
 	"context"
 	"errors"
@@ -75,7 +76,7 @@ type folderEditor struct {
 	isNew   bool
 	loading bool
 	loadErr string
-	orig    FolderSettings
+	orig    syncthing.FolderSettings
 	home    string
 
 	tab  int
@@ -125,8 +126,8 @@ type folderEditor struct {
 
 // fill sets every box from f (the folder as saved, or the defaults for a
 // new one).
-func (e *folderEditor) fill(f FolderSettings, ignores IgnoreFile) {
-	e.orig = f.clone()
+func (e *folderEditor) fill(f syncthing.FolderSettings, ignores syncthing.IgnoreFile) {
+	e.orig = f.Clone()
 	e.loading, e.loadErr = false, ""
 	e.label.SingleLine, e.path.SingleLine, e.id.SingleLine = true, true, true
 	e.label.SetText(f.Label)
@@ -184,8 +185,8 @@ func (e *folderEditor) fill(f FolderSettings, ignores IgnoreFile) {
 
 // build returns the folder as the form now describes it, and what stops it
 // being saved.
-func (e *folderEditor) build(snap Snapshot) (FolderSettings, []string) {
-	f := e.orig.clone()
+func (e *folderEditor) build(snap Snapshot) (syncthing.FolderSettings, []string) {
+	f := e.orig.Clone()
 	var probs []string
 	f.Label = strings.TrimSpace(e.label.Text())
 	if e.isNew {
@@ -213,7 +214,7 @@ func (e *folderEditor) build(snap Snapshot) (FolderSettings, []string) {
 
 	// Devices: keep every entry as it was (encryption passwords included),
 	// drop the unticked ones, add the newly ticked ones.
-	var devs []FolderDevice
+	var devs []syncthing.FolderDevice
 	for _, d := range e.orig.Devices {
 		if b, ok := e.devs[d.DeviceID]; ok && !b.Value && d.DeviceID != snap.MyID {
 			continue
@@ -222,13 +223,13 @@ func (e *folderEditor) build(snap Snapshot) (FolderSettings, []string) {
 	}
 	var added []string
 	for id, b := range e.devs {
-		if b.Value && !e.orig.sharedWith(id) {
+		if b.Value && !e.orig.SharedWith(id) {
 			added = append(added, id)
 		}
 	}
 	sort.Strings(added)
 	for _, id := range added {
-		devs = append(devs, FolderDevice{DeviceID: id})
+		devs = append(devs, syncthing.FolderDevice{DeviceID: id})
 	}
 	f.Devices = devs
 
@@ -295,7 +296,7 @@ func (e *folderEditor) build(snap Snapshot) (FolderSettings, []string) {
 	}
 	if e.minFree.changed() || e.unit != e.initUnit {
 		if x, err := strconv.ParseFloat(e.minFree.text(), 64); err == nil && x >= 0 && (e.unit != "%" || x <= 100) {
-			f.MinDiskFree = DiskSize{Value: x, Unit: e.unit}
+			f.MinDiskFree = syncthing.DiskSize{Value: x, Unit: e.unit}
 		} else {
 			probs = append(probs, "Minimum free disk space: enter a number (Options).")
 		}
@@ -320,7 +321,7 @@ func (e *folderEditor) dirty(snap Snapshot) bool {
 	if e.isNew {
 		return f.Path != "" || len(f.Devices) > 1
 	}
-	return len(folderPatch(e.orig, f)) > 0 || e.ign.dirty()
+	return len(syncthing.FolderPatch(e.orig, f)) > 0 || e.ign.dirty()
 }
 
 // --- layout ---
@@ -675,16 +676,16 @@ func (e *folderEditor) doSave(u *UI, snap Snapshot, force bool) {
 		patched := false
 		cur, err := api.Settings(ctx, orig.ID)
 		if err == nil {
-			patch = rebasePatch(orig, f, cur)
+			patch = syncthing.RebasePatch(orig, f, cur)
 			if len(patch) > 0 {
 				err = api.Patch(ctx, orig.ID, patch)
 				patched = err == nil
 			}
 		}
-		var saved *IgnoreFile
+		var saved *syncthing.IgnoreFile
 		conflict := false
 		if err == nil && ignDirty {
-			var server IgnoreFile
+			var server syncthing.IgnoreFile
 			server, err = api.Ignores(ctx, orig.ID)
 			switch {
 			case err != nil:
@@ -693,7 +694,7 @@ func (e *folderEditor) doSave(u *UI, snap Snapshot, force bool) {
 			case !force && !slices.Equal(normIgnore(server.Lines), loaded) && !slices.Equal(normIgnore(server.Lines), ignLines):
 				conflict = true
 			default:
-				var res IgnoreFile
+				var res syncthing.IgnoreFile
 				res, err = api.SetIgnores(ctx, orig.ID, ignLines)
 				if err == nil {
 					saved = &res
@@ -707,7 +708,7 @@ func (e *folderEditor) doSave(u *UI, snap Snapshot, force bool) {
 			}
 			e.saving = false
 			if ferr == nil && err == nil {
-				ig := IgnoreFile{Lines: loaded, Error: e.ign.loadErr}
+				ig := syncthing.IgnoreFile{Lines: loaded, Error: e.ign.loadErr}
 				if saved != nil {
 					ig = *saved
 				}
@@ -717,7 +718,7 @@ func (e *folderEditor) doSave(u *UI, snap Snapshot, force bool) {
 				if conflict {
 					// Keep the user's unsaved list (from the text box in
 					// text mode) for "Save mine over it".
-					e.ign.lines = parseIgnoreLines(ignLines)
+					e.ign.lines = syncthing.ParseIgnoreLines(ignLines)
 				}
 				if textMode {
 					e.ign.toText()
@@ -746,7 +747,7 @@ func (e *folderEditor) doSave(u *UI, snap Snapshot, force bool) {
 	}()
 }
 
-func (e *folderEditor) removeDialog(gtx C, u *UI, f FolderSettings) {
+func (e *folderEditor) removeDialog(gtx C, u *UI, f syncthing.FolderSettings) {
 	th := u.th
 	name := e.orig.Label
 	if name == "" {
@@ -855,7 +856,7 @@ func (e *folderEditor) generalTab(u *UI, snap Snapshot) []layout.Widget {
 	return items
 }
 
-func (e *folderEditor) sharingTab(u *UI, snap Snapshot, f FolderSettings) []layout.Widget {
+func (e *folderEditor) sharingTab(u *UI, snap Snapshot, f syncthing.FolderSettings) []layout.Widget {
 	th := u.th
 	devs := append([]DeviceView(nil), snap.Devices...)
 	sort.SliceStable(devs, func(i, j int) bool { return strings.ToLower(devs[i].Name) < strings.ToLower(devs[j].Name) })
@@ -943,7 +944,7 @@ func (e *folderEditor) versionsTab(u *UI) []layout.Widget {
 				}
 				if e.vType == "external" {
 					ch = append(ch, layout.Rigid(func(gtx C) D {
-						return note(th, gtx, cMuted, "This folder uses an external versioning program ("+e.orig.Versioning.param("command")+"). It is kept as it is unless you choose another option above.")
+						return note(th, gtx, cMuted, "This folder uses an external versioning program ("+e.orig.Versioning.Param("command")+"). It is kept as it is unless you choose another option above.")
 					}))
 				}
 				return layout.Flex{Axis: layout.Vertical}.Layout(gtx, ch...)
@@ -1081,7 +1082,7 @@ func (p *foldersPage) openEditor(u *UI, id string, tab int) {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		f, err := api.Settings(ctx, id)
-		var ig IgnoreFile
+		var ig syncthing.IgnoreFile
 		if err == nil {
 			ig, err = api.Ignores(ctx, id)
 		}
@@ -1120,7 +1121,7 @@ func (p *foldersPage) openNew(u *UI) {
 			e.home = home
 			f := withSensibleDefaults(def)
 			f.ID, f.Label, f.Path = newFolderID(), "", ""
-			e.fill(f, IgnoreFile{Lines: ign})
+			e.fill(f, syncthing.IgnoreFile{Lines: ign})
 			e.ign.loaded = nil // a new folder's list counts as changed if not empty
 		})
 	}()
@@ -1128,8 +1129,8 @@ func (p *foldersPage) openNew(u *UI) {
 
 // withSensibleDefaults fills in what a new folder should have when
 // Syncthing's defaults leave it out: the trash can, keeping 30 days.
-func withSensibleDefaults(def FolderSettings) FolderSettings {
-	f := def.clone()
+func withSensibleDefaults(def syncthing.FolderSettings) syncthing.FolderSettings {
+	f := def.Clone()
 	f.Paused = false
 	if f.Type == "" {
 		f.Type = "sendreceive"

@@ -1,5 +1,6 @@
 package main
 
+import "github.com/Alihkhawaher/syncthing/tray/internal/syncthing"
 import (
 	"time"
 )
@@ -54,8 +55,8 @@ Fixed price, paid in three parts.
 `,
 }
 
-func demoConflicts(now time.Time) []Conflict {
-	return []Conflict{
+func demoConflicts(now time.Time) []syncthing.Conflict {
+	return []syncthing.Conflict{
 		{
 			Folder: demoFolder, FolderLabel: "Projects",
 			Conflict: "clients/acme/proposal.sync-conflict-20261130-142233-OFFICE1.md", Original: "clients/acme/proposal.md",
@@ -93,11 +94,11 @@ func (s *State) loadDemo() {
 	s.startTime = now.Add(-3*time.Hour - 12*time.Minute)
 	s.folders = map[string]*FolderView{
 		"documents": {ID: "documents", Label: "Documents", Path: `C:\Users\Sam\Documents`, Completion: 100,
-			Status: FolderStatus{State: "idle", StateChanged: now.Add(-12 * time.Minute), LocalFiles: 12480, LocalBytes: 18_400_000_000, GlobalBytes: 18_400_000_000, InSyncBytes: 18_400_000_000}},
+			Status: syncthing.FolderStatus{State: "idle", StateChanged: now.Add(-12 * time.Minute), LocalFiles: 12480, LocalBytes: 18_400_000_000, GlobalBytes: 18_400_000_000, InSyncBytes: 18_400_000_000}},
 		"projects": {ID: "projects", Label: "Projects", Path: `D:\Projects`, Completion: 64,
-			Status: FolderStatus{State: "syncing", StateChanged: now.Add(-2 * time.Minute), LocalFiles: 48211, LocalBytes: 96_300_000_000, GlobalBytes: 97_500_000_000, InSyncBytes: 62_400_000_000, NeedFiles: 312, NeedBytes: 1_200_000_000}},
+			Status: syncthing.FolderStatus{State: "syncing", StateChanged: now.Add(-2 * time.Minute), LocalFiles: 48211, LocalBytes: 96_300_000_000, GlobalBytes: 97_500_000_000, InSyncBytes: 62_400_000_000, NeedFiles: 312, NeedBytes: 1_200_000_000}},
 		"photos": {ID: "photos", Label: "Photos", Path: `E:\Photos`, Completion: 100,
-			Status: FolderStatus{State: "scanning", StateChanged: now.Add(-40 * time.Second), LocalFiles: 31502, LocalBytes: 412_000_000_000, GlobalBytes: 412_000_000_000, InSyncBytes: 412_000_000_000}},
+			Status: syncthing.FolderStatus{State: "scanning", StateChanged: now.Add(-40 * time.Second), LocalFiles: 31502, LocalBytes: 412_000_000_000, GlobalBytes: 412_000_000_000, InSyncBytes: 412_000_000_000}},
 	}
 	s.folderList = []string{"documents", "photos", "projects"}
 	s.devices = map[string]*DeviceView{

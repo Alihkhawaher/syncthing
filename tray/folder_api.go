@@ -1,5 +1,6 @@
 package main
 
+import "github.com/Alihkhawaher/syncthing/tray/internal/syncthing"
 import (
 	"context"
 	"crypto/rand"
@@ -14,17 +15,17 @@ import (
 // the real one; demoFolders (demo_folders.go) keeps made-up data in memory
 // for --demo.
 type folderAPI interface {
-	Settings(ctx context.Context, id string) (FolderSettings, error)
-	Defaults(ctx context.Context) (f FolderSettings, ignores []string, home string, err error)
-	Add(ctx context.Context, f FolderSettings, ignores []string) (note string, err error)
+	Settings(ctx context.Context, id string) (syncthing.FolderSettings, error)
+	Defaults(ctx context.Context) (f syncthing.FolderSettings, ignores []string, home string, err error)
+	Add(ctx context.Context, f syncthing.FolderSettings, ignores []string) (note string, err error)
 	Patch(ctx context.Context, id string, patch map[string]any) error
 	Remove(ctx context.Context, id string) error
-	Stats(ctx context.Context) (map[string]FolderStats, error)
-	Ignores(ctx context.Context, id string) (IgnoreFile, error)
-	SetIgnores(ctx context.Context, id string, lines []string) (IgnoreFile, error)
-	Accept(ctx context.Context, p PendingFolder, path string, base FolderSettings) (existing bool, err error)
-	Dismiss(ctx context.Context, p PendingFolder) error
-	IgnorePending(ctx context.Context, p PendingFolder) error
+	Stats(ctx context.Context) (map[string]syncthing.FolderStats, error)
+	Ignores(ctx context.Context, id string) (syncthing.IgnoreFile, error)
+	SetIgnores(ctx context.Context, id string, lines []string) (syncthing.IgnoreFile, error)
+	Accept(ctx context.Context, p syncthing.PendingFolder, path string, base syncthing.FolderSettings) (existing bool, err error)
+	Dismiss(ctx context.Context, p syncthing.PendingFolder) error
+	IgnorePending(ctx context.Context, p syncthing.PendingFolder) error
 	Rescan(ctx context.Context, id string) error
 	SetPaused(ctx context.Context, id string, paused bool) error
 }
@@ -33,7 +34,7 @@ var errNotRunning = errors.New("Syncthing is not running")
 
 type liveFolders struct{ a *trayApp }
 
-func (l liveFolders) c() (*Client, error) {
+func (l liveFolders) c() (*syncthing.Client, error) {
 	c := l.a.getClient()
 	if c == nil {
 		return nil, errNotRunning
@@ -41,18 +42,18 @@ func (l liveFolders) c() (*Client, error) {
 	return c, nil
 }
 
-func (l liveFolders) Settings(ctx context.Context, id string) (FolderSettings, error) {
+func (l liveFolders) Settings(ctx context.Context, id string) (syncthing.FolderSettings, error) {
 	c, err := l.c()
 	if err != nil {
-		return FolderSettings{}, err
+		return syncthing.FolderSettings{}, err
 	}
 	return c.FolderSettings(ctx, id)
 }
 
-func (l liveFolders) Defaults(ctx context.Context) (FolderSettings, []string, string, error) {
+func (l liveFolders) Defaults(ctx context.Context) (syncthing.FolderSettings, []string, string, error) {
 	c, err := l.c()
 	if err != nil {
-		return FolderSettings{}, nil, "", err
+		return syncthing.FolderSettings{}, nil, "", err
 	}
 	f, err := c.DefaultFolderSettings(ctx)
 	if err != nil {
@@ -74,7 +75,7 @@ func (e *partialAddError) Error() string { return e.msg }
 // the list ignores. A .stignore already in the folder (a folder synced
 // before, or copied from another PC) is never replaced: the new lines are
 // added to it. The note says what happened to an existing list.
-func (l liveFolders) Add(ctx context.Context, f FolderSettings, ignores []string) (string, error) {
+func (l liveFolders) Add(ctx context.Context, f syncthing.FolderSettings, ignores []string) (string, error) {
 	c, err := l.c()
 	if err != nil {
 		return "", err
@@ -103,13 +104,13 @@ func (l liveFolders) Add(ctx context.Context, f FolderSettings, ignores []string
 	case cur.Unreadable():
 		note = "The folder already has an ignore file Syncthing can't read; it was left as it is (see its Ignore list)."
 	case len(normIgnore(cur.Lines)) > 0:
-		merged, n := addIgnoreLines(parseIgnoreLines(cur.Lines), want)
-		if n > 0 && len(listProblems(merged)) > len(listProblems(parseIgnoreLines(cur.Lines))) {
+		merged, n := syncthing.AddIgnoreLines(syncthing.ParseIgnoreLines(cur.Lines), want)
+		if n > 0 && len(syncthing.ListProblems(merged)) > len(syncthing.ListProblems(syncthing.ParseIgnoreLines(cur.Lines))) {
 			// The new lines don't fit after the existing ones (an #escape
 			// line must come first): keep the existing list as it is.
 			note = "The folder already had an ignore list; it was kept as it is (your new lines could not be added to it; add them in its Ignore list)."
 		} else if n > 0 {
-			if _, err := c.SetIgnores(ctx, f.ID, ignoreLinesText(merged)); err != nil {
+			if _, err := c.SetIgnores(ctx, f.ID, syncthing.IgnoreLinesText(merged)); err != nil {
 				return "", partial("its ignore list could not be saved", err)
 			}
 			note = fmt.Sprintf("The folder already had an ignore list; it was kept and your %d new line(s) were added at its end.", n)
@@ -145,7 +146,7 @@ func (l liveFolders) Remove(ctx context.Context, id string) error {
 	return c.RemoveFolder(ctx, id)
 }
 
-func (l liveFolders) Stats(ctx context.Context) (map[string]FolderStats, error) {
+func (l liveFolders) Stats(ctx context.Context) (map[string]syncthing.FolderStats, error) {
 	c, err := l.c()
 	if err != nil {
 		return nil, err
@@ -153,23 +154,23 @@ func (l liveFolders) Stats(ctx context.Context) (map[string]FolderStats, error) 
 	return c.FolderStatsAll(ctx)
 }
 
-func (l liveFolders) Ignores(ctx context.Context, id string) (IgnoreFile, error) {
+func (l liveFolders) Ignores(ctx context.Context, id string) (syncthing.IgnoreFile, error) {
 	c, err := l.c()
 	if err != nil {
-		return IgnoreFile{}, err
+		return syncthing.IgnoreFile{}, err
 	}
 	return c.Ignores(ctx, id)
 }
 
-func (l liveFolders) SetIgnores(ctx context.Context, id string, lines []string) (IgnoreFile, error) {
+func (l liveFolders) SetIgnores(ctx context.Context, id string, lines []string) (syncthing.IgnoreFile, error) {
 	c, err := l.c()
 	if err != nil {
-		return IgnoreFile{}, err
+		return syncthing.IgnoreFile{}, err
 	}
 	return c.SetIgnores(ctx, id, lines)
 }
 
-func (l liveFolders) Accept(ctx context.Context, p PendingFolder, path string, base FolderSettings) (bool, error) {
+func (l liveFolders) Accept(ctx context.Context, p syncthing.PendingFolder, path string, base syncthing.FolderSettings) (bool, error) {
 	c, err := l.c()
 	if err != nil {
 		return false, err
@@ -177,7 +178,7 @@ func (l liveFolders) Accept(ctx context.Context, p PendingFolder, path string, b
 	return c.AcceptPendingFolder(ctx, p, path, base)
 }
 
-func (l liveFolders) Dismiss(ctx context.Context, p PendingFolder) error {
+func (l liveFolders) Dismiss(ctx context.Context, p syncthing.PendingFolder) error {
 	c, err := l.c()
 	if err != nil {
 		return err
@@ -185,7 +186,7 @@ func (l liveFolders) Dismiss(ctx context.Context, p PendingFolder) error {
 	return c.DismissPendingFolder(ctx, p.ID, p.Device)
 }
 
-func (l liveFolders) IgnorePending(ctx context.Context, p PendingFolder) error {
+func (l liveFolders) IgnorePending(ctx context.Context, p syncthing.PendingFolder) error {
 	c, err := l.c()
 	if err != nil {
 		return err
@@ -277,7 +278,7 @@ func safeName(s string) string {
 // suggestPath is where a folder offered by another device goes by default:
 // Syncthing's default folder location (usually the user's home) plus its
 // name, avoiding a folder already synced.
-func suggestPath(def FolderSettings, home, name string, existing []string) string {
+func suggestPath(def syncthing.FolderSettings, home, name string, existing []string) string {
 	base := expandTilde(strings.TrimSpace(def.Path), home)
 	if base == "" {
 		base = home

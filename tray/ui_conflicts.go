@@ -1,5 +1,6 @@
 package main
 
+import "github.com/Alihkhawaher/syncthing/tray/internal/syncthing"
 import (
 	"context"
 	"encoding/binary"
@@ -33,7 +34,7 @@ type diffView struct {
 	binary    bool
 	truncated bool
 	noCurrent bool
-	ops       []DiffOp
+	ops       []syncthing.DiffOp
 	removed   int
 	added     int
 }
@@ -74,7 +75,7 @@ func (p *conflictsPage) reset() {
 	p.mu.Unlock()
 }
 
-func ckey(c Conflict) string { return c.Folder + "\x00" + c.Conflict }
+func ckey(c syncthing.Conflict) string { return c.Folder + "\x00" + c.Conflict }
 
 func (p *conflictsPage) row(k string) *conflictRow {
 	r := p.rows[k]
@@ -85,12 +86,12 @@ func (p *conflictsPage) row(k string) *conflictRow {
 	return r
 }
 
-func (p *conflictsPage) visible(all []Conflict) []Conflict {
+func (p *conflictsPage) visible(all []syncthing.Conflict) []syncthing.Conflict {
 	q := strings.ToLower(strings.TrimSpace(p.search.Text()))
 	if q == "" {
 		return all
 	}
-	var out []Conflict
+	var out []syncthing.Conflict
 	for _, c := range all {
 		if strings.Contains(strings.ToLower(c.Original), q) || strings.Contains(strings.ToLower(c.FolderLabel), q) ||
 			strings.Contains(strings.ToLower(c.DeviceName), q) {
@@ -208,18 +209,18 @@ func folderPath(snap Snapshot, id string) string {
 	return ""
 }
 
-func (p *conflictsPage) focused(all []Conflict) (Conflict, bool) {
+func (p *conflictsPage) focused(all []syncthing.Conflict) (syncthing.Conflict, bool) {
 	for _, c := range all {
 		if ckey(c) == p.focus {
 			return c, true
 		}
 	}
-	return Conflict{}, false
+	return syncthing.Conflict{}, false
 }
 
 // targets: the ticked conflicts, or the one in view when none is ticked.
-func (p *conflictsPage) targets(vis []Conflict) []Conflict {
-	var out []Conflict
+func (p *conflictsPage) targets(vis []syncthing.Conflict) []syncthing.Conflict {
+	var out []syncthing.Conflict
 	for _, c := range vis {
 		if r := p.rows[ckey(c)]; r != nil && r.sel.Value {
 			out = append(out, c)
@@ -228,14 +229,14 @@ func (p *conflictsPage) targets(vis []Conflict) []Conflict {
 	if len(out) == 0 {
 		for _, c := range vis {
 			if ckey(c) == p.focus {
-				return []Conflict{c}
+				return []syncthing.Conflict{c}
 			}
 		}
 	}
 	return out
 }
 
-func (p *conflictsPage) toolbar(gtx C, u *UI, vis, targets []Conflict) D {
+func (p *conflictsPage) toolbar(gtx C, u *UI, vis, targets []syncthing.Conflict) D {
 	th := u.th
 	n := len(targets)
 	p.mu.Lock()
@@ -289,10 +290,10 @@ func (p *conflictsPage) empty(gtx C, u *UI) D {
 
 type listEntry struct {
 	header string
-	c      Conflict
+	c      syncthing.Conflict
 }
 
-func (p *conflictsPage) listView(gtx C, u *UI, vis []Conflict) D {
+func (p *conflictsPage) listView(gtx C, u *UI, vis []syncthing.Conflict) D {
 	th := u.th
 	var items []listEntry
 	last := "\x00"
@@ -321,7 +322,7 @@ func (p *conflictsPage) listView(gtx C, u *UI, vis []Conflict) D {
 	})
 }
 
-func (p *conflictsPage) rowView(gtx C, u *UI, c Conflict) D {
+func (p *conflictsPage) rowView(gtx C, u *UI, c syncthing.Conflict) D {
 	th := u.th
 	k := ckey(c)
 	r := p.row(k)
@@ -367,7 +368,7 @@ func (p *conflictsPage) rowView(gtx C, u *UI, c Conflict) D {
 	})
 }
 
-func (p *conflictsPage) detail(gtx C, u *UI, snap Snapshot, c Conflict) D {
+func (p *conflictsPage) detail(gtx C, u *UI, snap Snapshot, c syncthing.Conflict) D {
 	th := u.th
 	dir, base := path.Split(c.Original)
 	p.mu.Lock()
@@ -452,7 +453,7 @@ func (p *conflictsPage) detail(gtx C, u *UI, snap Snapshot, c Conflict) D {
 	)
 }
 
-func (p *conflictsPage) diffPane(gtx C, u *UI, c Conflict, dv diffView) D {
+func (p *conflictsPage) diffPane(gtx C, u *UI, c syncthing.Conflict, dv diffView) D {
 	th := u.th
 	center := func(txt string) D {
 		return boxFull(gtx, cCard, 12, 20, func(gtx C) D {
@@ -540,7 +541,7 @@ func boolInt(b bool) int {
 }
 
 // setFocus shows a conflict and loads its comparison in the background.
-func (p *conflictsPage) setFocus(u *UI, c Conflict) {
+func (p *conflictsPage) setFocus(u *UI, c syncthing.Conflict) {
 	k := ckey(c)
 	if p.focus == k {
 		return
@@ -563,16 +564,16 @@ func (p *conflictsPage) setFocus(u *UI, c Conflict) {
 	}()
 }
 
-func loadDiff(a *trayApp, c Conflict) diffView {
+func loadDiff(a *trayApp, c syncthing.Conflict) diffView {
 	if a.demo {
 		cur, okA := demoContent[c.Original]
 		other, okB := demoContent[c.Conflict]
 		if !okA || !okB {
 			return diffView{binary: true}
 		}
-		ops, _ := lineDiff(splitLines(cur), splitLines(other))
-		removed, added := diffStats(ops)
-		return diffView{ops: collapse(ops, 3), removed: removed, added: added}
+		ops, _ := syncthing.LineDiff(syncthing.SplitLines(cur), syncthing.SplitLines(other))
+		removed, added := syncthing.DiffStats(ops)
+		return diffView{ops: syncthing.Collapse(ops, 3), removed: removed, added: added}
 	}
 	cl := a.getClient()
 	if cl == nil {
@@ -591,19 +592,19 @@ func loadDiff(a *trayApp, c Conflict) diffView {
 		}
 	}
 	cur, other = decodeText(cur), decodeText(other)
-	if !isText(cur) || !isText(other) {
+	if !syncthing.IsText(cur) || !syncthing.IsText(other) {
 		return diffView{binary: true}
 	}
-	ops, ok := lineDiff(splitLines(string(cur)), splitLines(string(other)))
+	ops, ok := syncthing.LineDiff(syncthing.SplitLines(string(cur)), syncthing.SplitLines(string(other)))
 	if !ok {
 		return diffView{err: "the files are too large or too different to compare here"}
 	}
-	removed, added := diffStats(ops)
+	removed, added := syncthing.DiffStats(ops)
 	if removed == 0 && added == 0 {
 		return diffView{}
 	}
 	return diffView{
-		ops: collapse(ops, 3), removed: removed, added: added,
+		ops: syncthing.Collapse(ops, 3), removed: removed, added: added,
 		truncated: len(cur) >= conflictPreviewMax || len(other) >= conflictPreviewMax,
 		noCurrent: !c.OriginalExists,
 	}
@@ -636,7 +637,7 @@ var actionDone = map[string]string{
 	"keep-both":     "Kept both; the other version was renamed",
 }
 
-func (p *conflictsPage) resolve(u *UI, targets []Conflict, action string) {
+func (p *conflictsPage) resolve(u *UI, targets []syncthing.Conflict, action string) {
 	p.mu.Lock()
 	if len(targets) == 0 || p.busy {
 		p.mu.Unlock()
@@ -648,7 +649,7 @@ func (p *conflictsPage) resolve(u *UI, targets []Conflict, action string) {
 	go func() {
 		ok, failed, firstErr := 0, 0, ""
 		resolved := map[string]bool{}
-		byFolder := map[string][]Conflict{}
+		byFolder := map[string][]syncthing.Conflict{}
 		var folders []string
 		for _, c := range targets {
 			if _, seen := byFolder[c.Folder]; !seen {
@@ -671,9 +672,9 @@ func (p *conflictsPage) resolve(u *UI, targets []Conflict, action string) {
 				firstErr = "Syncthing is not running"
 				continue
 			}
-			var items []ResolveItem
+			var items []syncthing.ResolveItem
 			for _, c := range byFolder[f] {
-				items = append(items, resolveItemFor(c, action))
+				items = append(items, syncthing.ResolveItemFor(c, action))
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			res, err := cl.Resolve(ctx, f, items)
@@ -696,7 +697,7 @@ func (p *conflictsPage) resolve(u *UI, targets []Conflict, action string) {
 			}
 		}
 		// Drop them from the list right away; the refresh confirms it.
-		var rest []Conflict
+		var rest []syncthing.Conflict
 		for _, c := range u.a.st.Snapshot().Conflicts {
 			if !resolved[ckey(c)] {
 				rest = append(rest, c)

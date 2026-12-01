@@ -1,4 +1,4 @@
-package main
+package syncthing
 
 import (
 	"bytes"
@@ -17,9 +17,9 @@ type DiffOp struct {
 
 const maxDiffLines = 20000
 
-// isText guesses whether b is text worth diffing: valid UTF-8 (or UTF-16 with
+// IsText guesses whether b is text worth diffing: valid UTF-8 (or UTF-16 with
 // a BOM, converted by the caller) without NUL bytes in its first 8 KiB.
-func isText(b []byte) bool {
+func IsText(b []byte) bool {
 	head := b
 	if len(head) > 8192 {
 		head = head[:8192]
@@ -34,7 +34,7 @@ func isText(b []byte) bool {
 	return utf8.Valid(head)
 }
 
-func splitLines(s string) []string {
+func SplitLines(s string) []string {
 	s = strings.ReplaceAll(s, "\r\n", "\n")
 	s = strings.TrimSuffix(s, "\n")
 	if s == "" {
@@ -43,9 +43,9 @@ func splitLines(s string) []string {
 	return strings.Split(s, "\n")
 }
 
-// lineDiff is a Myers O(ND) diff. ok is false when the files are too large
+// LineDiff is a Myers O(ND) diff. ok is false when the files are too large
 // or too different to diff cheaply.
-func lineDiff(a, b []string) (ops []DiffOp, ok bool) {
+func LineDiff(a, b []string) (ops []DiffOp, ok bool) {
 	if len(a) > maxDiffLines || len(b) > maxDiffLines {
 		return nil, false
 	}
@@ -147,8 +147,8 @@ func myers(a, b []string, offset int) ([]DiffOp, bool) {
 	return rev, true
 }
 
-// diffStats counts changed lines.
-func diffStats(ops []DiffOp) (removed, added int) {
+// DiffStats counts changed lines.
+func DiffStats(ops []DiffOp) (removed, added int) {
 	for _, op := range ops {
 		switch op.Kind {
 		case '-':
@@ -160,9 +160,9 @@ func diffStats(ops []DiffOp) (removed, added int) {
 	return
 }
 
-// collapse keeps changed lines with `ctx` lines around them and replaces long
+// Collapse keeps changed lines with `ctx` lines around them and replaces long
 // unchanged runs with a single marker (Kind '~', Text = number of lines).
-func collapse(ops []DiffOp, ctx int) []DiffOp {
+func Collapse(ops []DiffOp, ctx int) []DiffOp {
 	keep := make([]bool, len(ops))
 	for i, op := range ops {
 		if op.Kind != ' ' {

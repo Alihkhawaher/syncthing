@@ -1,5 +1,6 @@
 package main
 
+import "github.com/Alihkhawaher/syncthing/tray/internal/syncthing"
 import (
 	"context"
 	"fmt"
@@ -32,7 +33,7 @@ type trayApp struct {
 	ui   *UI
 
 	clientMu sync.Mutex
-	client   *Client
+	client   *syncthing.Client
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -73,7 +74,7 @@ func newTrayApp(s Settings) *trayApp {
 			}
 			a.ui.Open(page(p))
 		},
-		onBalloon: func() { a.ui.Open(a.ui.balloonPage()) },
+		onBalloon:    func() { a.ui.Open(a.ui.balloonPage()) },
 		onQuit:       a.Quit,
 		onEndSession: a.EndSession,
 	}
@@ -98,14 +99,14 @@ func (a *trayApp) SetSettings(s Settings) error {
 
 // getClient returns a client built from Syncthing's config.xml (re-read when
 // it was missing or the connection failed). Never in demo mode.
-func (a *trayApp) getClient() *Client {
+func (a *trayApp) getClient() *syncthing.Client {
 	if a.demo {
 		return nil
 	}
 	a.clientMu.Lock()
 	defer a.clientMu.Unlock()
 	if a.client == nil {
-		c, err := newClient(a.Settings().syncthingHome())
+		c, err := syncthing.NewClient(a.Settings().syncthingHome())
 		if err != nil {
 			return nil
 		}
@@ -134,7 +135,7 @@ func (a *trayApp) run() {
 
 // getClientOrReset is used by the event loop: after a failure it re-reads
 // config.xml (Syncthing may have been reconfigured).
-func (a *trayApp) getClientOrReset() *Client {
+func (a *trayApp) getClientOrReset() *syncthing.Client {
 	c := a.getClient()
 	if c != nil && !a.st.Snapshot().Running {
 		a.dropClient()
@@ -248,7 +249,7 @@ func (a *trayApp) conflictRefresher() {
 		added := a.st.SetConflicts(cs)
 		// Only conflicts never announced before: a copy that drops off the
 		// list and comes back (e.g. during a scan) is not new.
-		var fresh []Conflict
+		var fresh []syncthing.Conflict
 		for _, c := range added {
 			if !a.announced[ckey(c)] {
 				fresh = append(fresh, c)

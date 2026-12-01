@@ -1,4 +1,4 @@
-package main
+package syncthing
 
 import (
 	"errors"
@@ -30,16 +30,16 @@ import (
 type ignoreKind int
 
 const (
-	ignBlank ignoreKind = iota
-	ignComment
-	ignInclude
+	IgnBlank ignoreKind = iota
+	IgnComment
+	IgnInclude
 	ignEscape
-	ignPattern
+	IgnPattern
 )
 
-// ignoreLine is one line of .stignore. Raw is kept exactly as loaded, so a
+// IgnoreLine is one line of .stignore. Raw is kept exactly as loaded, so a
 // line the user did not touch is written back unchanged.
-type ignoreLine struct {
+type IgnoreLine struct {
 	Raw     string
 	Kind    ignoreKind
 	Exclude bool   // "!": an exception, this is synced
@@ -48,24 +48,24 @@ type ignoreLine struct {
 	Pattern string // without prefixes
 }
 
-func parseIgnoreLine(raw string) ignoreLine {
+func ParseIgnoreLine(raw string) IgnoreLine {
 	s := strings.TrimSpace(raw) // Syncthing trims every line too
-	l := ignoreLine{Raw: s}
+	l := IgnoreLine{Raw: s}
 	switch {
 	case s == "":
-		l.Kind = ignBlank
+		l.Kind = IgnBlank
 		return l
 	case strings.HasPrefix(s, "//"):
-		l.Kind = ignComment
+		l.Kind = IgnComment
 		return l
 	case strings.HasPrefix(s, "#escape"):
 		l.Kind = ignEscape
 		return l
 	case strings.HasPrefix(s, "#include"):
-		l.Kind = ignInclude
+		l.Kind = IgnInclude
 		return l
 	}
-	l.Kind = ignPattern
+	l.Kind = IgnPattern
 	var seen [3]bool
 	for {
 		switch {
@@ -82,10 +82,10 @@ func parseIgnoreLine(raw string) ignoreLine {
 	}
 }
 
-// build returns the line as text: Raw if nothing changed, otherwise the
+// Build returns the line as text: Raw if nothing changed, otherwise the
 // prefixes in Syncthing's own order followed by the pattern.
-func (l ignoreLine) build() string {
-	if l.Kind != ignPattern {
+func (l IgnoreLine) Build() string {
+	if l.Kind != IgnPattern {
 		return l.Raw
 	}
 	var b strings.Builder
@@ -102,44 +102,44 @@ func (l ignoreLine) build() string {
 	return b.String()
 }
 
-// flagsEditable tells whether the flags can be switched without changing
+// FlagsEditable tells whether the flags can be switched without changing
 // what the pattern means: a pattern that itself starts with "!" or "(?"
 // (as in "!!x") would read differently once rebuilt.
-func (l ignoreLine) flagsEditable() bool {
-	return l.Kind == ignPattern && !strings.HasPrefix(l.Pattern, "!") && !strings.HasPrefix(l.Pattern, "(?")
+func (l IgnoreLine) FlagsEditable() bool {
+	return l.Kind == IgnPattern && !strings.HasPrefix(l.Pattern, "!") && !strings.HasPrefix(l.Pattern, "(?")
 }
 
-// withFlags returns the line with new flags; Raw is rebuilt only when they
+// WithFlags returns the line with new flags; Raw is rebuilt only when they
 // differ.
-func (l ignoreLine) withFlags(exclude, fold, del bool) ignoreLine {
+func (l IgnoreLine) WithFlags(exclude, fold, del bool) IgnoreLine {
 	if l.Exclude == exclude && l.Fold == fold && l.Delete == del {
 		return l
 	}
 	l.Exclude, l.Fold, l.Delete = exclude, fold, del
-	l.Raw = l.build()
+	l.Raw = l.Build()
 	return l
 }
 
 // IncludeFile is the file named by an #include line.
-func (l ignoreLine) IncludeFile() string {
+func (l IgnoreLine) IncludeFile() string {
 	_, f, _ := strings.Cut(l.Raw, " ")
 	return strings.TrimSpace(f)
 }
 
 // CommentText is the text of a // comment.
-func (l ignoreLine) CommentText() string {
+func (l IgnoreLine) CommentText() string {
 	return strings.TrimSpace(strings.TrimPrefix(l.Raw, "//"))
 }
 
-func parseIgnoreLines(lines []string) []ignoreLine {
-	out := make([]ignoreLine, 0, len(lines))
+func ParseIgnoreLines(lines []string) []IgnoreLine {
+	out := make([]IgnoreLine, 0, len(lines))
 	for _, s := range lines {
-		out = append(out, parseIgnoreLine(s))
+		out = append(out, ParseIgnoreLine(s))
 	}
 	return out
 }
 
-func ignoreLinesText(ls []ignoreLine) []string {
+func IgnoreLinesText(ls []IgnoreLine) []string {
 	out := make([]string, 0, len(ls))
 	for _, l := range ls {
 		out = append(out, l.Raw)
@@ -153,8 +153,8 @@ func ignoreLinesText(ls []ignoreLine) []string {
 	return nil
 }
 
-// splitIgnoreText splits the expert text box into lines (any line ending).
-func splitIgnoreText(s string) []string {
+// SplitIgnoreText splits the expert text box into lines (any line ending).
+func SplitIgnoreText(s string) []string {
 	s = strings.ReplaceAll(s, "\r\n", "\n")
 	s = strings.ReplaceAll(s, "\r", "\n")
 	s = strings.TrimRight(s, "\n")
@@ -221,7 +221,7 @@ func expandPattern(p string) []string {
 
 // compileIgnoreLine checks a pattern line the way Syncthing will; the error
 // is in plain words.
-func compileIgnoreLine(l ignoreLine, esc rune) (compiledIgnore, error) {
+func compileIgnoreLine(l IgnoreLine, esc rune) (compiledIgnore, error) {
 	c := compiledIgnore{exclude: l.Exclude, fold: l.Fold}
 	p := normalizePattern(l.Pattern, esc)
 	if p == "" {
@@ -240,8 +240,8 @@ func compileIgnoreLine(l ignoreLine, esc rune) (compiledIgnore, error) {
 	return c, nil
 }
 
-// escapeCharOf returns the escape character in force for a list.
-func escapeCharOf(ls []ignoreLine) rune {
+// EscapeCharOf returns the escape character in force for a list.
+func EscapeCharOf(ls []IgnoreLine) rune {
 	for _, l := range ls {
 		if l.Kind == ignEscape {
 			if r, ok := parseEscapeLine(l.Raw); ok {
@@ -262,19 +262,19 @@ func parseEscapeLine(raw string) (rune, bool) {
 	return []rune(v)[0], true
 }
 
-// listProblems returns, per line index, what Syncthing would refuse. Some
+// ListProblems returns, per line index, what Syncthing would refuse. Some
 // problems depend on the whole list: Syncthing rejects the whole file when
 // an #escape line is malformed, repeated or comes after a pattern.
-func listProblems(ls []ignoreLine) map[int]string {
-	esc := escapeCharOf(ls)
+func ListProblems(ls []IgnoreLine) map[int]string {
+	esc := EscapeCharOf(ls)
 	out := map[int]string{}
 	seenPattern, seenEscape := false, false
 	for i, l := range ls {
-		if p := lineProblem(l, esc); p != "" {
+		if p := LineProblem(l, esc); p != "" {
 			out[i] = p
 		}
 		switch l.Kind {
-		case ignPattern:
+		case IgnPattern:
 			seenPattern = true
 		case ignEscape:
 			if _, ok := parseEscapeLine(l.Raw); !ok {
@@ -290,14 +290,14 @@ func listProblems(ls []ignoreLine) map[int]string {
 	return out
 }
 
-// lineProblem returns what is wrong with a line, or "".
-func lineProblem(l ignoreLine, esc rune) string {
+// LineProblem returns what is wrong with a line, or "".
+func LineProblem(l IgnoreLine, esc rune) string {
 	switch l.Kind {
-	case ignPattern:
+	case IgnPattern:
 		if _, err := compileIgnoreLine(l, esc); err != nil {
 			return err.Error()
 		}
-	case ignInclude:
+	case IgnInclude:
 		if l.IncludeFile() == "" {
 			return "#include needs a file name"
 		}
@@ -305,19 +305,19 @@ func lineProblem(l ignoreLine, esc rune) string {
 	return ""
 }
 
-// matchIgnore tells whether path (relative to the folder, / or \) is ignored
+// MatchIgnore tells whether path (relative to the folder, / or \) is ignored
 // by the list: the index of the deciding line (-1: none, so it is synced)
 // and whether it is ignored. Lines that pull in other files (#include) are
 // not followed.
-func matchIgnore(ls []ignoreLine, p string) (int, bool) {
+func MatchIgnore(ls []IgnoreLine, p string) (int, bool) {
 	p = strings.Trim(strings.ReplaceAll(p, `\`, "/"), "/")
 	if p == "" {
 		return -1, false
 	}
-	esc := escapeCharOf(ls)
+	esc := EscapeCharOf(ls)
 	lower := strings.ToLower(p)
 	for i, l := range ls {
-		if l.Kind != ignPattern {
+		if l.Kind != IgnPattern {
 			continue
 		}
 		c, err := compileIgnoreLine(l, esc)
@@ -475,14 +475,14 @@ func capitalize(s string) string {
 	return strings.ToUpper(string(r[0])) + string(r[1:])
 }
 
-// describeIgnoreLine is the main text of a row.
-func describeIgnoreLine(l ignoreLine) string {
+// DescribeIgnoreLine is the main text of a row.
+func DescribeIgnoreLine(l IgnoreLine) string {
 	switch l.Kind {
-	case ignBlank:
+	case IgnBlank:
 		return ""
-	case ignComment:
+	case IgnComment:
 		return l.CommentText()
-	case ignInclude:
+	case IgnInclude:
 		return "Patterns from the file “" + l.IncludeFile() + "” (kept as is)"
 	case ignEscape:
 		return "Escape character setting (kept as is)"
@@ -494,9 +494,9 @@ func describeIgnoreLine(l ignoreLine) string {
 	return d
 }
 
-// ignoreLineNotes are the small notes under a row.
-func ignoreLineNotes(l ignoreLine) []string {
-	if l.Kind != ignPattern {
+// IgnoreLineNotes are the small notes under a row.
+func IgnoreLineNotes(l IgnoreLine) []string {
+	if l.Kind != IgnPattern {
 		return nil
 	}
 	var notes []string
@@ -527,7 +527,7 @@ type ignorePreset struct {
 	Lines       []ignorePresetLine
 }
 
-var ignorePresets = []ignorePreset{
+var IgnorePresets = []ignorePreset{
 	{
 		Name:  "Windows and Office junk",
 		About: "Files Windows and Office make by themselves: folder settings, thumbnail caches, Office's “~$” lock files and temporary files.",
@@ -574,10 +574,10 @@ var ignorePresets = []ignorePreset{
 	},
 }
 
-// samePattern tells whether two pattern lines mean the same, ignoring the
+// SamePattern tells whether two pattern lines mean the same, ignoring the
 // order of their prefixes.
-func samePattern(a, b ignoreLine) bool {
-	if a.Kind != ignPattern || b.Kind != ignPattern {
+func SamePattern(a, b IgnoreLine) bool {
+	if a.Kind != IgnPattern || b.Kind != IgnPattern {
 		return a.Raw == b.Raw
 	}
 	pa, pb := strings.ReplaceAll(a.Pattern, `\`, "/"), strings.ReplaceAll(b.Pattern, `\`, "/")
@@ -587,25 +587,25 @@ func samePattern(a, b ignoreLine) bool {
 	return pa == pb && a.Exclude == b.Exclude && a.Fold == b.Fold
 }
 
-// hasIgnoreLine tells whether the list already has a line meaning the same.
-func hasIgnoreLine(ls []ignoreLine, l ignoreLine) bool {
+// HasIgnoreLine tells whether the list already has a line meaning the same.
+func HasIgnoreLine(ls []IgnoreLine, l IgnoreLine) bool {
 	for _, x := range ls {
-		if samePattern(x, l) {
+		if SamePattern(x, l) {
 			return true
 		}
 	}
 	return false
 }
 
-// addIgnoreLines appends the lines not already there (in order) and returns
+// AddIgnoreLines appends the lines not already there (in order) and returns
 // the new list and how many were added. Existing lines are never changed or
 // moved.
-func addIgnoreLines(ls []ignoreLine, add []string) ([]ignoreLine, int) {
-	out := append([]ignoreLine(nil), ls...)
+func AddIgnoreLines(ls []IgnoreLine, add []string) ([]IgnoreLine, int) {
+	out := append([]IgnoreLine(nil), ls...)
 	n := 0
 	for _, s := range add {
-		l := parseIgnoreLine(s)
-		if l.Kind == ignBlank || hasIgnoreLine(out, l) {
+		l := ParseIgnoreLine(s)
+		if l.Kind == IgnBlank || HasIgnoreLine(out, l) {
 			continue
 		}
 		out = append(out, l)
@@ -616,23 +616,23 @@ func addIgnoreLines(ls []ignoreLine, add []string) ([]ignoreLine, int) {
 
 // --- patterns from a picked file or folder ---
 
-type pickChoice int
+type PickChoice int
 
 const (
-	pickExact pickChoice = iota // this one path
-	pickName                    // anything with this name, anywhere
-	pickExt                     // anything with this extension, anywhere
+	PickExact PickChoice = iota // this one path
+	PickName                    // anything with this name, anywhere
+	PickExt                     // anything with this extension, anywhere
 )
 
-// patternForPick returns the pattern for a path picked inside the folder.
+// PatternForPick returns the pattern for a path picked inside the folder.
 // rel uses / or \ as separator; esc is the list's escape character.
-func patternForPick(rel string, choice pickChoice, esc rune) string {
+func PatternForPick(rel string, choice PickChoice, esc rune) string {
 	rel = strings.Trim(strings.ReplaceAll(rel, `\`, "/"), "/")
 	name := path.Base(rel)
 	switch choice {
-	case pickName:
+	case PickName:
 		return escapeGlob(name, esc)
-	case pickExt:
+	case PickExt:
 		if ext := path.Ext(name); ext != "" && ext != name {
 			return "*" + escapeGlob(ext, esc)
 		}
@@ -655,12 +655,12 @@ func escapeGlob(s string, esc rune) string {
 	return b.String()
 }
 
-// shadowedBy tells, for an exception at index i whose pattern is a plain
+// ShadowedBy tells, for an exception at index i whose pattern is a plain
 // name or path, which earlier line already decides that path (so the
 // exception never applies); -1 if none or if it can't tell (wildcards).
-func shadowedBy(ls []ignoreLine, i int) int {
+func ShadowedBy(ls []IgnoreLine, i int) int {
 	l := ls[i]
-	if l.Kind != ignPattern || !l.Exclude || hasGlob(l.Pattern) {
+	if l.Kind != IgnPattern || !l.Exclude || hasGlob(l.Pattern) {
 		return -1
 	}
 	raw := strings.ReplaceAll(l.Pattern, `\`, "/")
@@ -669,7 +669,7 @@ func shadowedBy(ls []ignoreLine, i int) int {
 	if p == "" || strings.HasPrefix(p, "**/") {
 		return -1
 	}
-	j, _ := matchIgnore(ls[:i], literal(p))
+	j, _ := MatchIgnore(ls[:i], literal(p))
 	if j < 0 || rooted {
 		return j
 	}

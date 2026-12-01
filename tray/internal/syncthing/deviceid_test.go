@@ -1,4 +1,4 @@
-package main
+package syncthing
 
 import (
 	"strings"
@@ -25,7 +25,7 @@ func TestCheckDeviceIDFormats(t *testing.T) {
 		strings.Replace(knownID, "-", "\n", 3),
 	}
 	for i, tc := range cases {
-		r := checkDeviceID(tc)
+		r := CheckDeviceID(tc)
 		if !r.OK || r.ID != knownID {
 			t.Errorf("#%d %q: ok=%v id=%q msg=%q, want %q", i, tc, r.OK, r.ID, r.Msg, knownID)
 		}
@@ -50,7 +50,7 @@ func TestCheckDeviceIDErrors(t *testing.T) {
 		{"P56IOI7-MZJNU2Z-IQGDREY-DM2MGTI-MGL3BXN-PQ6W5BM-TBBZ4TJ-XZWICQ2", "A letter is wrong in group 1 or 2"},
 	}
 	for _, tc := range cases {
-		r := checkDeviceID(tc.in)
+		r := CheckDeviceID(tc.in)
 		if r.OK {
 			t.Errorf("%q: accepted as %q", tc.in, r.ID)
 			continue
@@ -68,24 +68,18 @@ func TestCheckDeviceIDErrors(t *testing.T) {
 }
 
 func TestDeviceIDHelpers(t *testing.T) {
-	if !sameDevice(knownID, "p56ioi7mzjnu2iqgdreydm2mgtmgl3bxnpq6w5btbbz4tjxzwicq") {
+	if !SameDevice(knownID, "p56ioi7mzjnu2iqgdreydm2mgtmgl3bxnpq6w5btbbz4tjxzwicq") {
 		t.Error("sameDevice: old and new spelling differ")
 	}
-	if sameDevice(knownID, demoMyID) {
+	if SameDevice(knownID, FormatDeviceID(make([]byte, 32))) {
 		t.Error("sameDevice: different IDs equal")
 	}
-	if got := shortID(knownID); got != "P56IOI7" {
+	if got := ShortID(knownID); got != "P56IOI7" {
 		t.Errorf("shortID = %q", got)
 	}
-	a, b := idLines(knownID)
+	a, b := IDLines(knownID)
 	if a != "P56IOI7-MZJNU2Y-IQGDREY-DM2MGTI" || b != "MGL3BXN-PQ6W5BM-TBBZ4TJ-XZWICQ2" {
 		t.Errorf("idLines = %q %q", a, b)
-	}
-	// The made-up demo IDs must pass the check like real ones.
-	for _, id := range []string{demoMyID, demoOfficeID, demoNASID, demoLaptopID, demoPhoneID, demoNearbyID, demoStrangeID} {
-		if r := checkDeviceID(id); !r.OK || r.ID != id {
-			t.Errorf("demo ID %q: %+v", id, r)
-		}
 	}
 }
 
@@ -104,7 +98,7 @@ func TestParseAddresses(t *testing.T) {
 		{"tcp://", "", true},
 	}
 	for _, tc := range cases {
-		got, err := parseAddresses(tc.in)
+		got, err := ParseAddresses(tc.in)
 		if (err != nil) != tc.err {
 			t.Errorf("%q: err %v", tc.in, err)
 			continue
@@ -119,7 +113,7 @@ func TestConnKind(t *testing.T) {
 	for in, want := range map[string]string{
 		"tcp-lan": "LAN (TCP)", "quic-wan": "Internet (QUIC)", "relay-wan": "Relay (through a relay server, slower)", "": "",
 	} {
-		if got := connKind(in); got != want {
+		if got := ConnKind(in); got != want {
 			t.Errorf("connKind(%q) = %q, want %q", in, got, want)
 		}
 	}

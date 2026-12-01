@@ -1,5 +1,6 @@
 package main
 
+import "github.com/Alihkhawaher/syncthing/tray/internal/syncthing"
 import (
 	"context"
 	"fmt"
@@ -38,7 +39,7 @@ func (p *overviewPage) fw(id string) *folderWidgets {
 func (p *overviewPage) layout(gtx C, u *UI, snap Snapshot) D {
 	th := u.th
 	a := u.a
-	run := func(f func(ctx context.Context, c *Client) error) {
+	run := func(f func(ctx context.Context, c *syncthing.Client) error) {
 		go func() {
 			c := a.getClient()
 			if c == nil {
@@ -50,11 +51,11 @@ func (p *overviewPage) layout(gtx C, u *UI, snap Snapshot) D {
 		}()
 	}
 	if p.rescanAll.Clicked(gtx) {
-		run(func(ctx context.Context, c *Client) error { return c.Rescan(ctx, "") })
+		run(func(ctx context.Context, c *syncthing.Client) error { return c.Rescan(ctx, "") })
 	}
 	if p.pauseAll.Clicked(gtx) {
 		paused := snap.Overall == OverallPaused
-		run(func(ctx context.Context, c *Client) error {
+		run(func(ctx context.Context, c *syncthing.Client) error {
 			if paused {
 				return c.ResumeAll(ctx)
 			}
@@ -71,13 +72,13 @@ func (p *overviewPage) layout(gtx C, u *UI, snap Snapshot) D {
 		w := p.fw(f.ID)
 		id, path, paused := f.ID, f.Path, f.Paused
 		if w.rescan.Clicked(gtx) {
-			run(func(ctx context.Context, c *Client) error { return c.Rescan(ctx, id) })
+			run(func(ctx context.Context, c *syncthing.Client) error { return c.Rescan(ctx, id) })
 		}
 		if w.open.Clicked(gtx) {
 			go openPath(path)
 		}
 		if w.pause.Clicked(gtx) {
-			run(func(ctx context.Context, c *Client) error { return c.SetFolderPaused(ctx, id, !paused) })
+			run(func(ctx context.Context, c *syncthing.Client) error { return c.SetFolderPaused(ctx, id, !paused) })
 		}
 	}
 

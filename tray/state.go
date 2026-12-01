@@ -1,5 +1,6 @@
 package main
 
+import "github.com/Alihkhawaher/syncthing/tray/internal/syncthing"
 import (
 	"context"
 	"encoding/json"
@@ -32,7 +33,7 @@ type FolderView struct {
 	Paused          bool
 	Type            string   // sendreceive, sendonly, receiveonly, receiveencrypted
 	Devices         []string // device IDs it is shared with (this PC included)
-	Status          FolderStatus
+	Status          syncthing.FolderStatus
 	Completion      float64 // our own completion, 0..100
 }
 
@@ -79,9 +80,9 @@ type State struct {
 	folderList []string // config order
 	devices    map[string]*DeviceView
 	deviceList []string
-	conflicts  []Conflict
+	conflicts  []syncthing.Conflict
 	activity   []Activity
-	pending    []PendingFolder // folders other devices offer to share
+	pending    []syncthing.PendingFolder // folders other devices offer to share
 	lastErr    string
 	proc       ProcStats
 	dev        devicesState // state_devices.go: requests to connect
@@ -96,14 +97,14 @@ type Snapshot struct {
 	StartTime time.Time
 	Folders   []FolderView
 	Devices   []DeviceView
-	Conflicts []Conflict
+	Conflicts []syncthing.Conflict
 	Activity  []Activity
-	Pending   []PendingFolder // folder share requests from other devices
+	Pending   []syncthing.PendingFolder // folder share requests from other devices
 	Overall   Overall
 	Detail    string // one line for the tooltip/header
 	Proc      ProcStats
 
-	PendingDevices []PendingDevice // devices asking to connect (state_devices.go)
+	PendingDevices []syncthing.PendingDevice // devices asking to connect (state_devices.go)
 }
 
 func newState(changed func()) *State {
@@ -185,7 +186,7 @@ func (s *State) overallLocked() (Overall, string) {
 // --- loading ---
 
 // Reload fetches everything from scratch (start, reconnect, ConfigSaved).
-func (s *State) Reload(ctx context.Context, c *Client) error {
+func (s *State) Reload(ctx context.Context, c *syncthing.Client) error {
 	st, err := c.Status(ctx)
 	if err != nil {
 		return err
@@ -265,7 +266,7 @@ func (s *State) Reload(ctx context.Context, c *Client) error {
 	return nil
 }
 
-func completionOf(fs FolderStatus) float64 {
+func completionOf(fs syncthing.FolderStatus) float64 {
 	if fs.GlobalBytes <= 0 {
 		return 100
 	}
@@ -286,7 +287,7 @@ func (s *State) SetRunning(r bool) {
 	}
 }
 
-func (s *State) SetConflicts(cs []Conflict) (added []Conflict) {
+func (s *State) SetConflicts(cs []syncthing.Conflict) (added []syncthing.Conflict) {
 	sort.Slice(cs, func(i, j int) bool {
 		if cs[i].FolderLabel != cs[j].FolderLabel {
 			return cs[i].FolderLabel < cs[j].FolderLabel
@@ -317,7 +318,7 @@ func (s *State) SetProc(p ProcStats) {
 }
 
 // SetRates updates per-device transfer rates from two connection samples.
-func (s *State) SetConnections(conns Connections, dt time.Duration) {
+func (s *State) SetConnections(conns syncthing.Connections, dt time.Duration) {
 	s.mu.Lock()
 	for id, cn := range conns.Connections {
 		d := s.devices[id]
@@ -346,7 +347,7 @@ type EventEffects struct {
 	PendingDevices   bool     // the list of devices asking to connect changed
 }
 
-func (s *State) Apply(ev Event) (fx EventEffects) {
+func (s *State) Apply(ev syncthing.Event) (fx EventEffects) {
 	s.mu.Lock()
 	defer func() {
 		s.mu.Unlock()
@@ -373,7 +374,7 @@ func (s *State) Apply(ev Event) (fx EventEffects) {
 	case "FolderSummary":
 		var d struct {
 			Folder  string
-			Summary FolderStatus
+			Summary syncthing.FolderStatus
 		}
 		if json.Unmarshal(ev.Data, &d) == nil {
 			if f := s.folders[d.Folder]; f != nil {
@@ -506,7 +507,7 @@ func (s *State) addActivityLocked(a Activity) {
 
 // RunEvents follows Syncthing's event stream until ctx ends, reconnecting
 // (and reloading) whenever Syncthing restarts.
-func (s *State) RunEvents(ctx context.Context, client func() *Client, onEffects func(EventEffects)) {
+func (s *State) RunEvents(ctx context.Context, client func() *syncthing.Client, onEffects func(EventEffects)) {
 	var since int64
 	connected := false
 	for ctx.Err() == nil {

@@ -1,5 +1,6 @@
 package main
 
+import "github.com/Alihkhawaher/syncthing/tray/internal/syncthing"
 import (
 	"encoding/base32"
 	"encoding/json"
@@ -20,7 +21,7 @@ func demoID(seed string) string {
 	if err != nil || len(raw) != 32 {
 		panic("demoID: bad seed " + seed)
 	}
-	return formatDeviceID(raw)
+	return syncthing.FormatDeviceID(raw)
 }
 
 var (
@@ -34,8 +35,8 @@ var (
 	demoStrangeID = demoID("UNKNOWNKKZ")
 )
 
-func demoPending(now time.Time) []PendingDevice {
-	return []PendingDevice{
+func demoPending(now time.Time) []syncthing.PendingDevice {
+	return []syncthing.PendingDevice{
 		{DeviceID: demoPhoneID, Name: "Sam's phone", Address: "192.0.2.41:22000", Time: now.Add(-4 * time.Minute)},
 	}
 }
@@ -49,27 +50,27 @@ func demoDevData(snap Snapshot) devData {
 		return out
 	}
 	d := devData{
-		configs: map[string]DeviceSettings{
+		configs: map[string]syncthing.DeviceSettings{
 			demoMyID:     {DeviceID: demoMyID, Name: "My PC", Addresses: []string{"dynamic"}, Compression: "metadata"},
 			demoOfficeID: {DeviceID: demoOfficeID, Name: "Office PC", Addresses: []string{"dynamic"}, Compression: "metadata"},
 			demoNASID: {DeviceID: demoNASID, Name: "Home server", Addresses: []string{"tcp://198.51.100.7:22000", "dynamic"},
 				Compression: "metadata", Untrusted: true, MaxSendKbps: 2048},
 			demoLaptopID: {DeviceID: demoLaptopID, Name: "Travel laptop", Addresses: []string{"dynamic"}, Compression: "metadata"},
 		},
-		folders: []DevFolder{
+		folders: []syncthing.DevFolder{
 			{ID: "documents", Label: "Documents", Path: `C:\Users\Sam\Documents`, Devices: raw(demoMyID, demoOfficeID, demoLaptopID)},
 			{ID: "photos", Label: "Photos", Path: `E:\Photos`, Devices: raw(demoMyID)},
 			{ID: "projects", Label: "Projects", Path: `D:\Projects`, Devices: raw(demoMyID, demoOfficeID)},
 		},
-		ignored: []IgnoredDevice{
+		ignored: []syncthing.IgnoredDevice{
 			{DeviceID: demoStrangeID, Name: "UNKNOWN-PC", Address: "203.0.113.9:22000", Time: now.Add(-9 * 24 * time.Hour)},
 		},
-		nearby: []NearbyDevice{
+		nearby: []syncthing.NearbyDevice{
 			{DeviceID: demoPhoneID, Addresses: []string{"tcp://192.0.2.41:22000"}},
 			{DeviceID: demoNearbyID, Addresses: []string{"tcp://192.0.2.57:22000", "quic://192.0.2.57:22000"}},
 		},
-		defaults: DeviceSettings{Addresses: []string{"dynamic"}, Compression: "metadata"},
-		stats: map[string]DeviceStats{
+		defaults: syncthing.DeviceSettings{Addresses: []string{"dynamic"}, Compression: "metadata"},
+		stats: map[string]syncthing.DeviceStats{
 			demoLaptopID: {LastSeen: now.Add(-2 * time.Hour)},
 		},
 	}
@@ -88,7 +89,7 @@ func (p *devicesPage) demoDialog(u *UI, snap Snapshot, data devData) {
 	{
 		switch v {
 		case "add-device":
-			p.form.openAdd(p, data, snap, PendingDevice{})
+			p.form.openAdd(p, data, snap, syncthing.PendingDevice{})
 			p.form.id.SetText(demoNearbyID)
 			p.form.name.SetText("Meeting room PC")
 			p.form.share["projects"].Value = true

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"github.com/Alihkhawaher/syncthing/tray/internal/syncthing"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -26,7 +27,7 @@ const (
 	idB = "MFZWI3D-BONSGYC-YLTMRWG-C43ENR5-QXGZDMM-FZWI3DP-BONSGYY-LTMRWAD"
 )
 
-func newFakeST(t *testing.T) (*fakeST, *Client) {
+func newFakeST(t *testing.T) (*fakeST, *syncthing.Client) {
 	f := &fakeST{}
 	cfgJSON := `{
 	  "version": 51,
@@ -46,7 +47,7 @@ func newFakeST(t *testing.T) (*fakeST, *Client) {
 	}
 	srv := httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(srv.Close)
-	return f, &Client{base: srv.URL, apiKey: "k", http: srv.Client(), long: srv.Client()}
+	return f, syncthing.NewClientAt(srv.URL, "k", srv.Client())
 }
 
 func (f *fakeST) serve(w http.ResponseWriter, r *http.Request) {
@@ -156,7 +157,7 @@ func TestDeviceConfigRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := DeviceSettings{DeviceID: strings.ToLower(strings.ReplaceAll(idB, "-", "")), Name: "Laptop", Addresses: []string{"dynamic"},
+	d := syncthing.DeviceSettings{DeviceID: strings.ToLower(strings.ReplaceAll(idB, "-", "")), Name: "Laptop", Addresses: []string{"dynamic"},
 		Compression: "metadata", MaxSendKbps: 100, Introducer: true, Untrusted: true}
 	if err := c.AddDevice(ctx, d, defs); err != nil {
 		t.Fatal(err)
@@ -173,7 +174,7 @@ func TestDeviceConfigRoundTrip(t *testing.T) {
 	if err := c.AddDevice(ctx, d, defs); err == nil || !strings.Contains(err.Error(), "already added") {
 		t.Errorf("second add: %v", err)
 	}
-	if err := c.AddDevice(ctx, DeviceSettings{DeviceID: "nonsense"}, defs); err == nil {
+	if err := c.AddDevice(ctx, syncthing.DeviceSettings{DeviceID: "nonsense"}, defs); err == nil {
 		t.Error("invalid ID accepted")
 	}
 
@@ -240,7 +241,7 @@ func TestIgnoreDeviceKeepsConfig(t *testing.T) {
 	f, c := newFakeST(t)
 	ctx := context.Background()
 	before, _ := json.Marshal(f.config["gui"])
-	if err := c.IgnoreDevice(ctx, IgnoredDevice{DeviceID: idB, Name: "Laptop", Address: "192.0.2.9:22000"}); err != nil {
+	if err := c.IgnoreDevice(ctx, syncthing.IgnoredDevice{DeviceID: idB, Name: "Laptop", Address: "192.0.2.9:22000"}); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(f.last("DELETE /rest/cluster/pending/devices"), "device="+idB) {
@@ -255,7 +256,7 @@ func TestIgnoreDeviceKeepsConfig(t *testing.T) {
 		t.Errorf("the rest of the config changed: %v", f.config)
 	}
 	// Twice: still one entry.
-	_ = c.IgnoreDevice(ctx, IgnoredDevice{DeviceID: idB})
+	_ = c.IgnoreDevice(ctx, syncthing.IgnoredDevice{DeviceID: idB})
 	if ign, _ := c.IgnoredDevices(ctx); len(ign) != 1 {
 		t.Errorf("ignored twice: %+v", ign)
 	}
@@ -282,42 +283,45 @@ func TestPendingAndNearby(t *testing.T) {
 		t.Fatalf("discovery = %v, %v", disc, err)
 	}
 	// This PC (idA) and configured/ignored devices are not "nearby".
-	near := nearbyFrom(disc, map[string]DeviceSettings{}, nil, idA)
+	near := nearbyFrom(disc, map[string]syncthing.DeviceSettings{}, nil, idA)
 	if len(near) != 1 || near[0].DeviceID != idB {
 		t.Errorf("nearby = %+v", near)
 	}
-	if near := nearbyFrom(disc, map[string]DeviceSettings{idB: {}}, nil, idA); len(near) != 0 {
+	if near := nearbyFrom(disc, map[string]syncthing.DeviceSettings{idB: {}}, nil, idA); len(near) != 0 {
 		t.Errorf("configured device listed as nearby: %+v", near)
 	}
-	if near := nearbyFrom(disc, nil, []IgnoredDevice{{DeviceID: idB}}, idA); len(near) != 0 {
+	if near := nearbyFrom(disc, nil, []syncthing.IgnoredDevice{{DeviceID: idB}}, idA); len(near) != 0 {
 		t.Errorf("ignored device listed as nearby: %+v", near)
 	}
 }
 
 func TestPendingNotifiedOnce(t *testing.T) {
 	s := newState(nil)
-	p := PendingDevice{DeviceID: idB, Name: "Laptop"}
-	if fresh := s.SetPendingDevices([]PendingDevice{p}); len(fresh) != 0 {
+	p := syncthing.PendingDevice{DeviceID: idB, Name: "Laptop"}
+	if fresh := s.SetPendingDevices([]syncthing.PendingDevice{p}); len(fresh) != 0 {
 		t.Error("a request there at start is not news")
 	}
-	q := PendingDevice{DeviceID: idA, Name: "Phone"}
-	if fresh := s.SetPendingDevices([]PendingDevice{p, q}); len(fresh) != 1 || fresh[0].DeviceID != idA {
+	q := syncthing.PendingDevice{DeviceID: idA, Name: "Phone"}
+	if fresh := s.SetPendingDevices([]syncthing.PendingDevice{p, q}); len(fresh) != 1 || fresh[0].DeviceID != idA {
 		t.Errorf("fresh = %+v", fresh)
 	}
 	// Held back (not marked): still news on the next change.
-	if fresh := s.SetPendingDevices([]PendingDevice{p, q}); len(fresh) != 1 {
+	if fresh := s.SetPendingDevices([]syncthing.PendingDevice{p, q}); len(fresh) != 1 {
 		t.Errorf("a held-back request is dropped: %+v", fresh)
 	}
-	s.MarkPendingAnnounced([]PendingDevice{q})
-	if fresh := s.SetPendingDevices([]PendingDevice{q}); len(fresh) != 0 {
+	s.MarkPendingAnnounced([]syncthing.PendingDevice{q})
+	if fresh := s.SetPendingDevices([]syncthing.PendingDevice{q}); len(fresh) != 0 {
 		t.Error("announced twice")
 	}
 	// Dismissed (gone from the list), then asking again: news again.
 	s.SetPendingDevices(nil)
-	if fresh := s.SetPendingDevices([]PendingDevice{q}); len(fresh) != 1 {
+	if fresh := s.SetPendingDevices([]syncthing.PendingDevice{q}); len(fresh) != 1 {
 		t.Errorf("a request that came back is not news: %+v", fresh)
 	}
 	if snap := s.Snapshot(); len(snap.PendingDevices) != 1 {
 		t.Errorf("snapshot pending = %+v", snap.PendingDevices)
 	}
 }
+
+// knownID is a valid device ID for these tests.
+const knownID = "P56IOI7-MZJNU2Y-IQGDREY-DM2MGTI-MGL3BXN-PQ6W5BM-TBBZ4TJ-XZWICQ2"

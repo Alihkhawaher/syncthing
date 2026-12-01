@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"github.com/Alihkhawaher/syncthing/tray/internal/syncthing"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -21,11 +22,11 @@ func TestFoldersLive(t *testing.T) {
 	if homeA == "" || homeB == "" || data == "" {
 		t.Skip("set STTRAY_LIVE_A, STTRAY_LIVE_B and STTRAY_LIVE_DATA to run against throwaway Syncthings")
 	}
-	cA, err := newClient(homeA)
+	cA, err := syncthing.NewClient(homeA)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cB, err := newClient(homeB)
+	cB, err := syncthing.NewClient(homeB)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,8 +45,8 @@ func TestFoldersLive(t *testing.T) {
 	run := time.Now().Format("150405")
 
 	// Pair the two.
-	must(t, cA.post(ctx, "/rest/config/devices", map[string]any{"deviceID": stB.MyID, "name": "Test B", "addresses": []string{"tcp://127.0.0.1:22101"}}, nil))
-	must(t, cB.post(ctx, "/rest/config/devices", map[string]any{"deviceID": stA.MyID, "name": "Test A", "addresses": []string{"tcp://127.0.0.1:22100"}}, nil))
+	must(t, cA.Post(ctx, "/rest/config/devices", map[string]any{"deviceID": stB.MyID, "name": "Test B", "addresses": []string{"tcp://127.0.0.1:22101"}}, nil))
+	must(t, cB.Post(ctx, "/rest/config/devices", map[string]any{"deviceID": stA.MyID, "name": "Test A", "addresses": []string{"tcp://127.0.0.1:22100"}}, nil))
 
 	// 1. Add a folder with an ignore list: it starts with the list in place.
 	def, ign, home, err := apiA.Defaults(ctx)
@@ -73,25 +74,25 @@ func TestFoldersLive(t *testing.T) {
 
 	// 2. Edit through the form: untouched = no change; then label + device.
 	var rawBefore map[string]any
-	must(t, cA.get(ctx, "/rest/config/folders/"+f.ID, &rawBefore))
+	must(t, cA.Get(ctx, "/rest/config/folders/"+f.ID, &rawBefore))
 	snap := Snapshot{MyID: stA.MyID, Devices: []DeviceView{{ID: stB.MyID, Name: "Test B"}}}
 	e := &folderEditor{}
 	e.fill(got, ig)
 	b, probs := e.build(snap)
-	if len(probs) > 0 || len(folderPatch(got, b)) != 0 {
-		t.Fatalf("untouched form: %q %v", probs, folderPatch(got, b))
+	if len(probs) > 0 || len(syncthing.FolderPatch(got, b)) != 0 {
+		t.Fatalf("untouched form: %q %v", probs, syncthing.FolderPatch(got, b))
 	}
 	e.label.SetText("Docs renamed")
 	e.sharingTab(&UI{}, snap, b) // creates the device boxes
 	e.devs[stB.MyID].Value = true
 	b, _ = e.build(snap)
-	patch := folderPatch(got, b)
+	patch := syncthing.FolderPatch(got, b)
 	if len(patch) != 2 {
 		t.Fatalf("patch %v", patch)
 	}
 	must(t, apiA.Patch(ctx, f.ID, patch))
 	var rawAfter map[string]any
-	must(t, cA.get(ctx, "/rest/config/folders/"+f.ID, &rawAfter))
+	must(t, cA.Get(ctx, "/rest/config/folders/"+f.ID, &rawAfter))
 	for k, v := range rawBefore {
 		if k == "label" || k == "devices" {
 			continue
@@ -126,11 +127,11 @@ func TestFoldersLive(t *testing.T) {
 	for _, id := range []string{"t-share-" + run, "t-nope-" + run} {
 		fb := withSensibleDefaults(def)
 		fb.ID, fb.Label, fb.Path = id, "From B "+id, filepath.Join(data, "B", id)
-		fb.Devices = []FolderDevice{{DeviceID: stA.MyID}}
+		fb.Devices = []syncthing.FolderDevice{{DeviceID: stA.MyID}}
 		_, err = apiB.Add(ctx, fb, nil)
 		must(t, err)
 	}
-	var pend []PendingFolder
+	var pend []syncthing.PendingFolder
 	for i := 0; i < 60; i++ {
 		pend, err = cA.PendingFolders(ctx)
 		must(t, err)
@@ -145,7 +146,7 @@ func TestFoldersLive(t *testing.T) {
 		}
 		time.Sleep(time.Second)
 	}
-	var share, nope PendingFolder
+	var share, nope syncthing.PendingFolder
 	for _, p := range pend {
 		switch p.ID {
 		case "t-share-" + run:
@@ -162,14 +163,14 @@ func TestFoldersLive(t *testing.T) {
 	must(t, err)
 	acc, err := apiA.Settings(ctx, share.ID)
 	must(t, err)
-	if existing || acc.Path != dst || !acc.sharedWith(stB.MyID) || acc.Label != share.Label {
+	if existing || acc.Path != dst || !acc.SharedWith(stB.MyID) || acc.Label != share.Label {
 		t.Fatalf("accepted: existing=%v %+v", existing, acc)
 	}
 	must(t, apiA.IgnorePending(ctx, nope))
 	var dev struct {
 		IgnoredFolders []struct{ ID string } `json:"ignoredFolders"`
 	}
-	must(t, cA.get(ctx, "/rest/config/devices/"+stB.MyID, &dev))
+	must(t, cA.Get(ctx, "/rest/config/devices/"+stB.MyID, &dev))
 	found := false
 	for _, x := range dev.IgnoredFolders {
 		found = found || x.ID == nope.ID
@@ -206,7 +207,7 @@ func TestFoldersLive(t *testing.T) {
 	must(t, apiA.Remove(ctx, f2.ID))
 
 	// 7. Accepting needs a path.
-	if _, err := apiA.Accept(ctx, PendingFolder{ID: "t-nopath-" + run, Device: stB.MyID}, " ", withSensibleDefaults(def)); err == nil {
+	if _, err := apiA.Accept(ctx, syncthing.PendingFolder{ID: "t-nopath-" + run, Device: stB.MyID}, " ", withSensibleDefaults(def)); err == nil {
 		t.Fatal("accepted a folder with no path")
 	}
 

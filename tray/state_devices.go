@@ -1,5 +1,6 @@
 package main
 
+import "github.com/Alihkhawaher/syncthing/tray/internal/syncthing"
 import (
 	"context"
 	"log"
@@ -11,7 +12,7 @@ import (
 // (guarded by State.mu). The list is fetched when Syncthing says it changed
 // (PendingDevicesChanged), after every configuration reload, and on connect.
 type devicesState struct {
-	pending   []PendingDevice
+	pending   []syncthing.PendingDevice
 	loaded    bool            // the first list was fetched
 	announced map[string]bool // requests in the list already notified (or there at start)
 }
@@ -21,7 +22,7 @@ type devicesState struct {
 // (a notification held back by the daily budget is tried again on the next
 // change), and one that leaves the list (accepted, dismissed, ignored) is
 // forgotten, so asking again later is news again.
-func (s *State) SetPendingDevices(list []PendingDevice) (fresh []PendingDevice) {
+func (s *State) SetPendingDevices(list []syncthing.PendingDevice) (fresh []syncthing.PendingDevice) {
 	s.mu.Lock()
 	if s.dev.announced == nil {
 		s.dev.announced = map[string]bool{}
@@ -51,7 +52,7 @@ func (s *State) SetPendingDevices(list []PendingDevice) (fresh []PendingDevice) 
 }
 
 // MarkPendingAnnounced records requests as notified.
-func (s *State) MarkPendingAnnounced(list []PendingDevice) {
+func (s *State) MarkPendingAnnounced(list []syncthing.PendingDevice) {
 	s.mu.Lock()
 	for _, p := range list {
 		if s.dev.announced != nil {
@@ -110,7 +111,7 @@ func (a *trayApp) pendingRefresher() {
 				delete(tried, id) // gone (accepted, dismissed): asking again is news at once
 			}
 		}
-		var fresh []PendingDevice
+		var fresh []syncthing.PendingDevice
 		for _, p := range a.st.SetPendingDevices(list) {
 			if time.Since(tried[p.DeviceID]) > time.Hour {
 				fresh = append(fresh, p)
@@ -125,7 +126,7 @@ func (a *trayApp) pendingRefresher() {
 		// Once per request, within the shared notification budget.
 		p := fresh[0]
 		title := pendingName(p) + " wants to connect"
-		msg := "A device (ID " + shortID(p.DeviceID) + ") asks to connect to this PC. Open Syncthing Tray › Devices to accept or ignore it."
+		msg := "A device (ID " + syncthing.ShortID(p.DeviceID) + ") asks to connect to this PC. Open Syncthing Tray › Devices to accept or ignore it."
 		if len(fresh) > 1 {
 			title = "Devices want to connect"
 			msg = "Several devices ask to connect to this PC. Open Syncthing Tray › Devices to accept or ignore them."
@@ -137,9 +138,9 @@ func (a *trayApp) pendingRefresher() {
 	}
 }
 
-func pendingName(p PendingDevice) string {
+func pendingName(p syncthing.PendingDevice) string {
 	if p.Name != "" {
 		return p.Name
 	}
-	return "Device " + shortID(p.DeviceID)
+	return "Device " + syncthing.ShortID(p.DeviceID)
 }

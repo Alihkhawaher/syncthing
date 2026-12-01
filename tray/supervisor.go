@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"github.com/Alihkhawaher/syncthing/tray/internal/syncthing"
 	"log"
 	"os"
 	"os/exec"
@@ -26,7 +27,7 @@ type Supervisor struct {
 	gen      int
 	cur      *svProc // the process this supervisor started, if running
 	onExit   func(unexpected bool, err error)
-	client   func() *Client
+	client   func() *syncthing.Client
 }
 
 type svProc struct {
@@ -40,7 +41,7 @@ const (
 	exitRestart    = 3 // Syncthing's "restart me" (we run it with --no-restart)
 )
 
-func newSupervisor(s Settings, client func() *Client, onExit func(bool, error)) *Supervisor {
+func newSupervisor(s Settings, client func() *syncthing.Client, onExit func(bool, error)) *Supervisor {
 	return &Supervisor{settings: s, client: client, onExit: onExit}
 }
 
@@ -230,7 +231,7 @@ func (sv *Supervisor) Restart(s Settings) {
 	if attached && sv.reachable(1) {
 		if c := sv.client(); c != nil {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			_ = c.post(ctx, "/rest/system/restart", nil, nil)
+			_ = c.Post(ctx, "/rest/system/restart", nil, nil)
 			cancel()
 		}
 		sv.mu.Lock()

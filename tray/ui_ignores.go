@@ -1,5 +1,6 @@
 package main
 
+import "github.com/Alihkhawaher/syncthing/tray/internal/syncthing"
 import (
 	"fmt"
 	"path/filepath"
@@ -22,7 +23,7 @@ type ignoreEditor struct {
 	unreadable bool   // the file exists but Syncthing could not read it: never overwrite
 	loadErr    string // Syncthing's error about the list
 
-	lines    []ignoreLine
+	lines    []syncthing.IgnoreLine
 	textMode bool
 	text     widget.Editor
 	mode     [2]widget.Clickable
@@ -40,7 +41,7 @@ type ignoreEditor struct {
 		open     bool
 		rel      string
 		dir      bool
-		sel      pickChoice
+		sel      syncthing.PickChoice
 		choices  [3]widget.Clickable
 		ok, back widget.Clickable
 		dlg      dialog
@@ -63,19 +64,19 @@ type ignRowW struct {
 // normIgnore is a list as compared for "changed": blank lines at the end
 // don't count, and only blank lines is an empty list.
 func normIgnore(lines []string) []string {
-	out := ignoreLinesText(parseIgnoreLines(lines))
+	out := syncthing.IgnoreLinesText(syncthing.ParseIgnoreLines(lines))
 	for len(out) > 0 && out[len(out)-1] == "" {
 		out = out[:len(out)-1]
 	}
 	return out
 }
 
-func (e *ignoreEditor) reset(root string, f IgnoreFile) {
+func (e *ignoreEditor) reset(root string, f syncthing.IgnoreFile) {
 	e.root = root
 	e.unreadable = f.Unreadable()
 	e.loadErr = f.Error
 	e.loaded = normIgnore(f.Lines)
-	e.lines = parseIgnoreLines(f.Lines)
+	e.lines = syncthing.ParseIgnoreLines(f.Lines)
 	e.textMode = false
 	e.msg, e.msgErr = "", false
 	e.pick.open, e.preset.open = false, false
@@ -84,9 +85,9 @@ func (e *ignoreEditor) reset(root string, f IgnoreFile) {
 // current is the list as it would be saved.
 func (e *ignoreEditor) current() []string {
 	if e.textMode {
-		return normIgnore(splitIgnoreText(e.text.Text()))
+		return normIgnore(syncthing.SplitIgnoreText(e.text.Text()))
 	}
-	return normIgnore(ignoreLinesText(e.lines))
+	return normIgnore(syncthing.IgnoreLinesText(e.lines))
 }
 
 func (e *ignoreEditor) dirty() bool {
@@ -94,9 +95,9 @@ func (e *ignoreEditor) dirty() bool {
 }
 
 // effLines is the list as it stands: the text box in text mode.
-func (e *ignoreEditor) effLines() []ignoreLine {
+func (e *ignoreEditor) effLines() []syncthing.IgnoreLine {
 	if e.textMode {
-		return parseIgnoreLines(splitIgnoreText(e.text.Text()))
+		return syncthing.ParseIgnoreLines(syncthing.SplitIgnoreText(e.text.Text()))
 	}
 	return e.lines
 }
@@ -104,7 +105,7 @@ func (e *ignoreEditor) effLines() []ignoreLine {
 // problems lists the lines Syncthing would not accept.
 func (e *ignoreEditor) problems() []string {
 	ls := e.effLines()
-	probs := listProblems(ls)
+	probs := syncthing.ListProblems(ls)
 	var out []string
 	for i := range ls {
 		if p, ok := probs[i]; ok {
@@ -120,7 +121,7 @@ func (e *ignoreEditor) setMsg(msg string, isErr bool) { e.msg, e.msgErr = msg, i
 func (e *ignoreEditor) count() int {
 	n := 0
 	for _, l := range e.effLines() {
-		if l.Kind == ignPattern || l.Kind == ignInclude {
+		if l.Kind == syncthing.IgnPattern || l.Kind == syncthing.IgnInclude {
 			n++
 		}
 	}
@@ -128,12 +129,12 @@ func (e *ignoreEditor) count() int {
 }
 
 func (e *ignoreEditor) toText() {
-	e.text.SetText(strings.Join(ignoreLinesText(e.lines), "\n"))
+	e.text.SetText(strings.Join(syncthing.IgnoreLinesText(e.lines), "\n"))
 	e.textMode = true
 }
 
 func (e *ignoreEditor) toList() {
-	e.lines = parseIgnoreLines(splitIgnoreText(e.text.Text()))
+	e.lines = syncthing.ParseIgnoreLines(syncthing.SplitIgnoreText(e.text.Text()))
 	e.textMode = false
 }
 
@@ -141,12 +142,12 @@ func (e *ignoreEditor) addLine(s string) bool {
 	if e.textMode {
 		e.toList()
 	}
-	l := parseIgnoreLine(s)
-	if l.Kind == ignBlank {
+	l := syncthing.ParseIgnoreLine(s)
+	if l.Kind == syncthing.IgnBlank {
 		return false
 	}
 	for i, x := range e.lines {
-		if samePattern(x, l) {
+		if syncthing.SamePattern(x, l) {
 			e.setMsg(fmt.Sprintf("“%s” is already in the list (line %d).", s, i+1), true)
 			return false
 		}
@@ -161,7 +162,7 @@ func (e *ignoreEditor) addLine(s string) bool {
 func (e *ignoreEditor) visible() []int {
 	var v []int
 	for i, l := range e.lines {
-		if l.Kind != ignBlank {
+		if l.Kind != syncthing.IgnBlank {
 			v = append(v, i)
 		}
 	}
@@ -189,7 +190,7 @@ func (e *ignoreEditor) update(gtx C, u *UI, post func(func())) {
 	if (submitted(gtx, &e.addEd) || e.addBtn.Clicked(gtx)) && !e.unreadable {
 		s := strings.TrimSpace(e.addEd.Text())
 		if s != "" {
-			if p := lineProblem(parseIgnoreLine(s), escapeCharOf(e.effLines())); p != "" {
+			if p := syncthing.LineProblem(syncthing.ParseIgnoreLine(s), syncthing.EscapeCharOf(e.effLines())); p != "" {
 				e.setMsg("Not added: "+p, true)
 			} else if e.addLine(s) {
 				e.addEd.SetText("")
@@ -219,7 +220,7 @@ func (e *ignoreEditor) update(gtx C, u *UI, post func(func())) {
 						e.setMsg("Pick something inside this folder ("+root+").", true)
 					default:
 						rel, _ := filepath.Rel(root, p)
-						e.pick.open, e.pick.rel, e.pick.dir, e.pick.sel = true, rel, dir, pickExact
+						e.pick.open, e.pick.rel, e.pick.dir, e.pick.sel = true, rel, dir, syncthing.PickExact
 					}
 				})
 			}()
@@ -256,12 +257,12 @@ func (e *ignoreEditor) update(gtx C, u *UI, post func(func())) {
 			e.setMsg("Removed “"+l.Raw+"”. Save to apply.", false)
 			return
 		}
-		if l.flagsEditable() {
+		if l.FlagsEditable() {
 			r.excl.Value, r.fold.Value, r.del.Value = l.Exclude, l.Fold, l.Delete
 			// Update reports a click and flips Value.
 			c1, c2, c3 := r.excl.Update(gtx), r.fold.Update(gtx), r.del.Update(gtx)
 			if c1 || c2 || c3 {
-				e.lines[i] = l.withFlags(r.excl.Value, r.fold.Value, r.del.Value)
+				e.lines[i] = l.WithFlags(r.excl.Value, r.fold.Value, r.del.Value)
 			}
 		}
 	}
@@ -269,12 +270,12 @@ func (e *ignoreEditor) update(gtx C, u *UI, post func(func())) {
 
 func (e *ignoreEditor) openPresets() {
 	e.preset.open = true
-	e.preset.checks = make([][]widget.Bool, len(ignorePresets))
-	e.preset.add = make([]widget.Clickable, len(ignorePresets))
-	for i, p := range ignorePresets {
+	e.preset.checks = make([][]widget.Bool, len(syncthing.IgnorePresets))
+	e.preset.add = make([]widget.Clickable, len(syncthing.IgnorePresets))
+	for i, p := range syncthing.IgnorePresets {
 		e.preset.checks[i] = make([]widget.Bool, len(p.Lines))
 		for j, l := range p.Lines {
-			e.preset.checks[i][j].Value = !l.Off && !hasIgnoreLine(e.lines, parseIgnoreLine(l.Line))
+			e.preset.checks[i][j].Value = !l.Off && !syncthing.HasIgnoreLine(e.lines, syncthing.ParseIgnoreLine(l.Line))
 		}
 	}
 }

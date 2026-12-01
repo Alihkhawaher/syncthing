@@ -16,6 +16,7 @@ package main
 // runs. Before anything is changed, each instance's API must answer with the
 // device ID of its own --home, so the test never talks to another Syncthing.
 
+import "github.com/Alihkhawaher/syncthing/tray/internal/syncthing"
 import (
 	"context"
 	"fmt"
@@ -33,7 +34,7 @@ type liveST struct {
 	name, home, data string
 	gui, sync        int
 	cmd              *exec.Cmd
-	c                *Client
+	c                *syncthing.Client
 	id               string
 }
 
@@ -164,19 +165,19 @@ func steady(f func() bool) func() bool {
 	}
 }
 
-func connected(c *Client, id string) bool {
+func connected(c *syncthing.Client, id string) bool {
 	cs, err := c.Connections(context.Background())
 	return err == nil && cs.Connections[id].Connected
 }
 
-func pendingHas(c *Client, id string) (PendingDevice, bool) {
+func pendingHas(c *syncthing.Client, id string) (syncthing.PendingDevice, bool) {
 	ps, _ := c.PendingDevices(context.Background())
 	for _, p := range ps {
 		if sameDevice(p.DeviceID, id) {
 			return p, true
 		}
 	}
-	return PendingDevice{}, false
+	return syncthing.PendingDevice{}, false
 }
 
 func TestLivePairing(t *testing.T) {
@@ -223,7 +224,7 @@ func TestLivePairing(t *testing.T) {
 
 	// 2. On B: A's request appears; Accept opens the form with its ID and
 	// name, and Add device saves it (addresses dynamic).
-	var req PendingDevice
+	var req syncthing.PendingDevice
 	waitFor(t, "B sees A's request to connect", 90*time.Second, func() bool {
 		var ok bool
 		req, ok = pendingHas(b.c, a.id)
@@ -246,7 +247,7 @@ func TestLivePairing(t *testing.T) {
 		t.Errorf("no PendingDevicesChanged event for A among %d events", len(evs))
 	}
 	st := newState(nil)
-	if fx := st.Apply(Event{Type: "PendingDevicesChanged"}); !fx.PendingDevices {
+	if fx := st.Apply(syncthing.Event{Type: "PendingDevicesChanged"}); !fx.PendingDevices {
 		t.Error("State.Apply ignores PendingDevicesChanged")
 	}
 	defsB, err := b.c.DefaultDevice(ctx)
@@ -339,7 +340,7 @@ func TestLivePairing(t *testing.T) {
 
 	// Ignore that request: it's gone and listed as ignored; un-ignore.
 	r, _ := pendingHas(a.c, b.id)
-	if err := a.c.IgnoreDevice(ctx, IgnoredDevice{DeviceID: r.DeviceID, Name: r.Name, Address: r.Address}); err != nil {
+	if err := a.c.IgnoreDevice(ctx, syncthing.IgnoredDevice{DeviceID: r.DeviceID, Name: r.Name, Address: r.Address}); err != nil {
 		t.Fatal(err)
 	}
 	ign, _ := a.c.IgnoredDevices(ctx)

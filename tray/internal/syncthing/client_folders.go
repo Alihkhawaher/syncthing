@@ -1,4 +1,4 @@
-package main
+package syncthing
 
 import (
 	"context"
@@ -40,7 +40,7 @@ type Versioning struct {
 	FSType           string            `json:"fsType"`
 }
 
-func (v Versioning) param(k string) string { return v.Params[k] }
+func (v Versioning) Param(k string) string { return v.Params[k] }
 
 // DiskSize is Syncthing's {value, unit}: unit "%" or "kB", "MB", "GB", "TB".
 type DiskSize struct {
@@ -66,8 +66,8 @@ type FolderSettings struct {
 	Paused           bool           `json:"paused"`
 }
 
-// clone returns a deep copy.
-func (f FolderSettings) clone() FolderSettings {
+// Clone returns a deep copy.
+func (f FolderSettings) Clone() FolderSettings {
 	c := f
 	c.Devices = append([]FolderDevice(nil), f.Devices...)
 	c.Versioning.Params = make(map[string]string, len(f.Versioning.Params))
@@ -77,7 +77,7 @@ func (f FolderSettings) clone() FolderSettings {
 	return c
 }
 
-func (f FolderSettings) sharedWith(id string) bool {
+func (f FolderSettings) SharedWith(id string) bool {
 	for _, d := range f.Devices {
 		if d.DeviceID == id {
 			return true
@@ -86,9 +86,9 @@ func (f FolderSettings) sharedWith(id string) bool {
 	return false
 }
 
-// folderPatch returns the settings that differ between orig and edited, as
+// FolderPatch returns the settings that differ between orig and edited, as
 // the body of a PATCH. ID and path never change on an existing folder.
-func folderPatch(orig, edited FolderSettings) map[string]any {
+func FolderPatch(orig, edited FolderSettings) map[string]any {
 	p := map[string]any{}
 	set := func(key string, a, b any) {
 		if !reflect.DeepEqual(a, b) {
@@ -114,21 +114,21 @@ func folderPatch(orig, edited FolderSettings) map[string]any {
 	return p
 }
 
-// rebasePatch is the user's change (orig → edited) applied to the folder as
+// RebasePatch is the user's change (orig → edited) applied to the folder as
 // it is now (cur), for a form that stayed open while something else (the
 // web GUI, an introducer) changed the folder. Devices the user ticked or
 // unticked are added to or removed from cur's list, so a device added or
 // removed elsewhere stays as it was left; versioning keeps cur's values for
 // whatever the user did not change. Other settings are sent only if the
 // user changed them.
-func rebasePatch(orig, edited, cur FolderSettings) map[string]any {
-	p := folderPatch(orig, edited)
+func RebasePatch(orig, edited, cur FolderSettings) map[string]any {
+	p := FolderPatch(orig, edited)
 	delete(p, "devices")
 	delete(p, "versioning")
 	if !sameDevices(orig.Devices, edited.Devices) {
 		removed := map[string]bool{}
 		for _, d := range orig.Devices {
-			if !edited.sharedWith(d.DeviceID) {
+			if !edited.SharedWith(d.DeviceID) {
 				removed[d.DeviceID] = true
 			}
 		}
@@ -140,7 +140,7 @@ func rebasePatch(orig, edited, cur FolderSettings) map[string]any {
 		}
 		have := FolderSettings{Devices: devs}
 		for _, d := range edited.Devices {
-			if !orig.sharedWith(d.DeviceID) && !have.sharedWith(d.DeviceID) {
+			if !orig.SharedWith(d.DeviceID) && !have.SharedWith(d.DeviceID) {
 				devs = append(devs, d)
 				have.Devices = devs
 			}
@@ -150,7 +150,7 @@ func rebasePatch(orig, edited, cur FolderSettings) map[string]any {
 		}
 	}
 	if !sameVersioning(orig.Versioning, edited.Versioning) {
-		v := cur.clone().Versioning
+		v := cur.Clone().Versioning
 		if edited.Versioning.Type != orig.Versioning.Type {
 			v.Type = edited.Versioning.Type
 			v.Params = map[string]string{}
@@ -208,9 +208,9 @@ func sameVersioning(a, b Versioning) bool {
 	return true
 }
 
-// newFolderBody is the body of the POST that adds a folder: everything the
+// NewFolderBody is the body of the POST that adds a folder: everything the
 // form sets; the rest comes from Syncthing's folder defaults.
-func newFolderBody(f FolderSettings) map[string]any {
+func NewFolderBody(f FolderSettings) map[string]any {
 	return map[string]any{
 		"id":               f.ID,
 		"label":            f.Label,
@@ -268,9 +268,9 @@ func (p PendingFolder) Name() string {
 	return p.ID
 }
 
-// flattenPending turns Syncthing's {folder: {offeredBy: {device: offer}}}
+// FlattenPending turns Syncthing's {folder: {offeredBy: {device: offer}}}
 // into one entry per folder and device, newest first.
-func flattenPending(m map[string]struct {
+func FlattenPending(m map[string]struct {
 	OfferedBy map[string]struct {
 		Time             time.Time `json:"time"`
 		Label            string    `json:"label"`
@@ -297,17 +297,17 @@ func flattenPending(m map[string]struct {
 // --- calls ---
 
 func (c *Client) FolderSettings(ctx context.Context, id string) (f FolderSettings, err error) {
-	err = c.get(ctx, "/rest/config/folders/"+url.PathEscape(id), &f)
+	err = c.Get(ctx, "/rest/config/folders/"+url.PathEscape(id), &f)
 	return
 }
 
 func (c *Client) AllFolderSettings(ctx context.Context) (fs []FolderSettings, err error) {
-	err = c.get(ctx, "/rest/config/folders", &fs)
+	err = c.Get(ctx, "/rest/config/folders", &fs)
 	return
 }
 
 func (c *Client) DefaultFolderSettings(ctx context.Context) (f FolderSettings, err error) {
-	err = c.get(ctx, "/rest/config/defaults/folder", &f)
+	err = c.Get(ctx, "/rest/config/defaults/folder", &f)
 	return
 }
 
@@ -315,12 +315,12 @@ func (c *Client) DefaultIgnores(ctx context.Context) ([]string, error) {
 	var d struct {
 		Lines []string `json:"lines"`
 	}
-	err := c.get(ctx, "/rest/config/defaults/ignores", &d)
+	err := c.Get(ctx, "/rest/config/defaults/ignores", &d)
 	return d.Lines, err
 }
 
 func (c *Client) DeviceList(ctx context.Context) (ds []DeviceConfig, err error) {
-	err = c.get(ctx, "/rest/config/devices", &ds)
+	err = c.Get(ctx, "/rest/config/devices", &ds)
 	return
 }
 
@@ -329,7 +329,7 @@ func (c *Client) HomeDir(ctx context.Context) (string, error) {
 	var s struct {
 		Tilde string `json:"tilde"`
 	}
-	err := c.get(ctx, "/rest/system/status", &s)
+	err := c.Get(ctx, "/rest/system/status", &s)
 	return s.Tilde, err
 }
 
@@ -345,7 +345,7 @@ func (c *Client) AddFolder(ctx context.Context, f FolderSettings) error {
 			return fmt.Errorf("a folder with ID %q already exists", f.ID)
 		}
 	}
-	return c.post(ctx, "/rest/config/folders", newFolderBody(f), nil)
+	return c.Post(ctx, "/rest/config/folders", NewFolderBody(f), nil)
 }
 
 // PatchFolder changes only the given settings of a folder.
@@ -363,12 +363,12 @@ func (c *Client) RemoveFolder(ctx context.Context, id string) error {
 }
 
 func (c *Client) FolderStatsAll(ctx context.Context) (m map[string]FolderStats, err error) {
-	err = c.get(ctx, "/rest/stats/folder", &m)
+	err = c.Get(ctx, "/rest/stats/folder", &m)
 	return
 }
 
 func (c *Client) Ignores(ctx context.Context, folder string) (f IgnoreFile, err error) {
-	err = c.get(ctx, "/rest/db/ignores?folder="+url.QueryEscape(folder), &f)
+	err = c.Get(ctx, "/rest/db/ignores?folder="+url.QueryEscape(folder), &f)
 	return
 }
 
@@ -378,7 +378,7 @@ func (c *Client) SetIgnores(ctx context.Context, folder string, lines []string) 
 	if lines == nil {
 		lines = []string{}
 	}
-	err = c.post(ctx, "/rest/db/ignores?folder="+url.QueryEscape(folder), map[string]any{"ignore": lines}, &f)
+	err = c.Post(ctx, "/rest/db/ignores?folder="+url.QueryEscape(folder), map[string]any{"ignore": lines}, &f)
 	return
 }
 
@@ -391,10 +391,10 @@ func (c *Client) PendingFolders(ctx context.Context) ([]PendingFolder, error) {
 			RemoteEncrypted  bool      `json:"remoteEncrypted"`
 		} `json:"offeredBy"`
 	}
-	if err := c.get(ctx, "/rest/cluster/pending/folders", &m); err != nil {
+	if err := c.Get(ctx, "/rest/cluster/pending/folders", &m); err != nil {
 		return nil, err
 	}
-	return flattenPending(m), nil
+	return FlattenPending(m), nil
 }
 
 // DismissPendingFolder forgets one share request until the device offers
@@ -410,7 +410,7 @@ func (c *Client) IgnorePendingFolder(ctx context.Context, p PendingFolder) error
 	var dev struct {
 		IgnoredFolders []json.RawMessage `json:"ignoredFolders"`
 	}
-	if err := c.get(ctx, "/rest/config/devices/"+url.PathEscape(p.Device), &dev); err != nil {
+	if err := c.Get(ctx, "/rest/config/devices/"+url.PathEscape(p.Device), &dev); err != nil {
 		return err
 	}
 	for _, raw := range dev.IgnoredFolders {
@@ -436,12 +436,12 @@ func (c *Client) IgnorePendingFolder(ctx context.Context, p PendingFolder) error
 func (c *Client) AcceptPendingFolder(ctx context.Context, p PendingFolder, path string, base FolderSettings) (existing bool, err error) {
 	cur, err := c.FolderSettings(ctx, p.ID)
 	if err == nil {
-		if cur.sharedWith(p.Device) {
+		if cur.SharedWith(p.Device) {
 			return true, nil
 		}
-		edited := cur.clone()
+		edited := cur.Clone()
 		edited.Devices = append(edited.Devices, FolderDevice{DeviceID: p.Device})
-		return true, c.PatchFolder(ctx, p.ID, folderPatch(cur, edited))
+		return true, c.PatchFolder(ctx, p.ID, FolderPatch(cur, edited))
 	}
 	if !isNotFound(err) {
 		return false, err
@@ -449,7 +449,7 @@ func (c *Client) AcceptPendingFolder(ctx context.Context, p PendingFolder, path 
 	if strings.TrimSpace(path) == "" {
 		return false, errors.New("choose where the folder should go")
 	}
-	f := base.clone()
+	f := base.Clone()
 	f.ID, f.Label, f.Path = p.ID, p.Label, path
 	f.Devices = []FolderDevice{{DeviceID: p.Device}}
 	if p.ReceiveEncrypted {
@@ -463,4 +463,4 @@ func isNotFound(err error) bool {
 	return err != nil && strings.Contains(err.Error(), ": 404 Not Found")
 }
 
-var errDemo = errors.New("demo: nothing is saved")
+var ErrDemo = errors.New("demo: nothing is saved")

@@ -1,5 +1,6 @@
 package main
 
+import "github.com/Alihkhawaher/syncthing/tray/internal/syncthing"
 import (
 	"fmt"
 	"os/exec"
@@ -92,8 +93,8 @@ func (e *ignoreEditor) items(u *UI) []layout.Widget {
 			})
 		})
 	}
-	esc := escapeCharOf(e.lines)
-	probs := listProblems(e.lines)
+	esc := syncthing.EscapeCharOf(e.lines)
+	probs := syncthing.ListProblems(e.lines)
 	for k, i := range vis {
 		k, i := k, i
 		items = append(items, func(gtx C) D {
@@ -172,12 +173,12 @@ func (e *ignoreEditor) addBar(th *material.Theme, gtx C) D {
 					if typed == "" {
 						return layout.Inset{Top: 6}.Layout(gtx, lbl(th, 12, "Or pick what to ignore:", cFaint).Layout)
 					}
-					l := parseIgnoreLine(typed)
-					if p := lineProblem(l, escapeCharOf(e.effLines())); p != "" {
+					l := syncthing.ParseIgnoreLine(typed)
+					if p := syncthing.LineProblem(l, syncthing.EscapeCharOf(e.effLines())); p != "" {
 						return layout.Inset{Top: 6}.Layout(gtx, lbl(th, 12, p, cRed).Layout)
 					}
-					txt := describeIgnoreLine(l)
-					if notes := ignoreLineNotes(l); len(notes) > 0 {
+					txt := syncthing.DescribeIgnoreLine(l)
+					if notes := syncthing.IgnoreLineNotes(l); len(notes) > 0 {
 						txt += " · " + strings.Join(notes, " · ")
 					}
 					return layout.Inset{Top: 6}.Layout(gtx, lbl(th, 12, "→ "+txt, cAccent).Layout)
@@ -214,10 +215,10 @@ func (e *ignoreEditor) tester(th *material.Theme, gtx C) D {
 					return D{}
 				}
 				ls := e.effLines()
-				i, ign := matchIgnore(ls, p)
+				i, ign := syncthing.MatchIgnore(ls, p)
 				incl := ""
 				for _, l := range ls {
-					if l.Kind == ignInclude {
+					if l.Kind == syncthing.IgnInclude {
 						incl = " (lines from #include files are not checked)"
 					}
 				}
@@ -250,7 +251,7 @@ func (e *ignoreEditor) row(th *material.Theme, gtx C, i, k, n int, esc rune, pro
 				}),
 				layout.Flexed(1, func(gtx C) D { return e.rowText(th, gtx, i, l, problem) }),
 				layout.Rigid(func(gtx C) D {
-					if !l.flagsEditable() {
+					if !l.FlagsEditable() {
 						return D{}
 					}
 					return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
@@ -270,14 +271,14 @@ func (e *ignoreEditor) row(th *material.Theme, gtx C, i, k, n int, esc rune, pro
 	})
 }
 
-func (e *ignoreEditor) rowText(th *material.Theme, gtx C, i int, l ignoreLine, problem string) D {
+func (e *ignoreEditor) rowText(th *material.Theme, gtx C, i int, l syncthing.IgnoreLine, problem string) D {
 	switch l.Kind {
-	case ignComment:
+	case syncthing.IgnComment:
 		l2 := lbl(th, 13, "// "+l.CommentText(), cFaint)
 		l2.Font.Style = 1 // italic
 		return l2.Layout(gtx)
 	}
-	desc := describeIgnoreLine(l)
+	desc := syncthing.DescribeIgnoreLine(l)
 	col := cText
 	if l.Exclude {
 		col = cGreen
@@ -287,15 +288,15 @@ func (e *ignoreEditor) rowText(th *material.Theme, gtx C, i int, l ignoreLine, p
 		layout.Rigid(func(gtx C) D {
 			raw := lbl(th, 12, l.Raw, cMuted)
 			raw.Font.Typeface = monoFont
-			notes := ignoreLineNotes(l)
+			notes := syncthing.IgnoreLineNotes(l)
 			if l.Exclude {
-				if j := shadowedBy(e.lines, i); j >= 0 {
+				if j := syncthing.ShadowedBy(e.lines, i); j >= 0 {
 					notes = append(notes, fmt.Sprintf("has no effect: line %d above already decides it; move this line above it", j+1))
 				} else {
 					notes = append(notes, "Syncthing looks inside ignored folders to find files to keep, so scans take longer")
 				}
 			}
-			if l.Kind == ignPattern && !l.flagsEditable() {
+			if l.Kind == syncthing.IgnPattern && !l.FlagsEditable() {
 				notes = append(notes, "starts with ! or (?: change it in Text mode")
 			}
 			return layout.Flex{Alignment: layout.Baseline}.Layout(gtx,
@@ -329,7 +330,7 @@ func (e *ignoreEditor) dialogs(gtx C, th *material.Theme) {
 
 func (e *ignoreEditor) pickDialog(gtx C, th *material.Theme) {
 	pk := &e.pick
-	esc := escapeCharOf(e.lines)
+	esc := syncthing.EscapeCharOf(e.lines)
 	name := pk.rel[strings.LastIndexAny(pk.rel, `\/`)+1:]
 	ext := ""
 	if i := strings.LastIndex(name, "."); i > 0 {
@@ -337,13 +338,13 @@ func (e *ignoreEditor) pickDialog(gtx C, th *material.Theme) {
 	}
 	for c := range pk.choices {
 		if pk.choices[c].Clicked(gtx) {
-			pk.sel = pickChoice(c)
+			pk.sel = syncthing.PickChoice(c)
 		}
 	}
-	if pk.sel == pickExt && (pk.dir || ext == "") {
-		pk.sel = pickExact
+	if pk.sel == syncthing.PickExt && (pk.dir || ext == "") {
+		pk.sel = syncthing.PickExact
 	}
-	pat := patternForPick(pk.rel, pk.sel, esc)
+	pat := syncthing.PatternForPick(pk.rel, pk.sel, esc)
 	if pk.back.Clicked(gtx) {
 		pk.open = false
 	}
@@ -363,11 +364,11 @@ func (e *ignoreEditor) pickDialog(gtx C, th *material.Theme) {
 			layout.Rigid(lbl(th, 13, "What should be ignored?", cMuted).Layout),
 			rowGap(10),
 			layout.Rigid(func(gtx C) D {
-				return choiceRow(th, gtx, &pk.choices[pickExact], pk.sel == pickExact, true,
+				return choiceRow(th, gtx, &pk.choices[syncthing.PickExact], pk.sel == syncthing.PickExact, true,
 					"Only this "+kind, `\`+pk.rel)
 			}),
 			layout.Rigid(func(gtx C) D {
-				return choiceRow(th, gtx, &pk.choices[pickName], pk.sel == pickName, true,
+				return choiceRow(th, gtx, &pk.choices[syncthing.PickName], pk.sel == syncthing.PickName, true,
 					"Anything named “"+name+"”", "In every folder inside this one")
 			}),
 			layout.Rigid(func(gtx C) D {
@@ -376,7 +377,7 @@ func (e *ignoreEditor) pickDialog(gtx C, th *material.Theme) {
 				if pk.dir || ext == "" {
 					title, sub = "Any file with the same extension", "This "+kind+" has no extension"
 				}
-				return choiceRow(th, gtx, &pk.choices[pickExt], pk.sel == pickExt, !pk.dir && ext != "", title, sub)
+				return choiceRow(th, gtx, &pk.choices[syncthing.PickExt], pk.sel == syncthing.PickExt, !pk.dir && ext != "", title, sub)
 			}),
 			rowGap(8),
 			layout.Rigid(func(gtx C) D {
@@ -384,7 +385,7 @@ func (e *ignoreEditor) pickDialog(gtx C, th *material.Theme) {
 				raw.Font.Typeface = monoFont
 				return raw.Layout(gtx)
 			}),
-			layout.Rigid(lbl(th, 12, describeIgnoreLine(parseIgnoreLine(pat)), cAccent).Layout),
+			layout.Rigid(lbl(th, 12, syncthing.DescribeIgnoreLine(syncthing.ParseIgnoreLine(pat)), cAccent).Layout),
 		)
 	},
 		func(gtx C) D { return button(th, gtx, &pk.back, btnGhost, "Cancel", true) },
@@ -398,7 +399,7 @@ func (e *ignoreEditor) presetDialog(gtx C, th *material.Theme) {
 		ps.open = false
 		return
 	}
-	for i, p := range ignorePresets {
+	for i, p := range syncthing.IgnorePresets {
 		if ps.add[i].Clicked(gtx) {
 			var add []string
 			for j, l := range p.Lines {
@@ -407,7 +408,7 @@ func (e *ignoreEditor) presetDialog(gtx C, th *material.Theme) {
 				}
 			}
 			var n int
-			e.lines, n = addIgnoreLines(e.lines, add)
+			e.lines, n = syncthing.AddIgnoreLines(e.lines, add)
 			if n == 0 {
 				e.setMsg("Nothing new to add from “"+p.Name+"”.", false)
 			} else {
@@ -420,12 +421,12 @@ func (e *ignoreEditor) presetDialog(gtx C, th *material.Theme) {
 	ps.list.Axis = layout.Vertical
 	ps.dlg.Layout(gtx, th, "Ready-made lists", 680, func(gtx C) D {
 		gtx.Constraints.Max.Y = gtx.Constraints.Max.Y - gtx.Dp(140)
-		return ps.list.Layout(gtx, len(ignorePresets)+1, func(gtx C, i int) D {
+		return ps.list.Layout(gtx, len(syncthing.IgnorePresets)+1, func(gtx C, i int) D {
 			if i == 0 {
 				return layout.Inset{Bottom: 10}.Layout(gtx, lbl(th, 13, "Tick the lines you want; lines already in the list are skipped. Each line is added at the end. “May delete” is on only for leftovers that are always safe to lose (caches, Office lock files): when their folder is deleted on another device, they are deleted here too instead of keeping it.", cMuted).Layout)
 			}
 			pi := i - 1
-			p := ignorePresets[pi]
+			p := syncthing.IgnorePresets[pi]
 			return layout.Inset{Bottom: 10}.Layout(gtx, func(gtx C) D {
 				return boxFull(gtx, cBg, 10, 12, func(gtx C) D {
 					ch := []layout.FlexChild{
@@ -454,9 +455,9 @@ func (e *ignoreEditor) presetDialog(gtx C, th *material.Theme) {
 					for j, l := range p.Lines {
 						j, l := j, l
 						ch = append(ch, layout.Rigid(func(gtx C) D {
-							pl := parseIgnoreLine(l.Line)
-							have := hasIgnoreLine(e.lines, pl)
-							sub := describeIgnoreLine(pl)
+							pl := syncthing.ParseIgnoreLine(l.Line)
+							have := syncthing.HasIgnoreLine(e.lines, pl)
+							sub := syncthing.DescribeIgnoreLine(pl)
 							if have {
 								sub = "already in the list"
 								ps.checks[pi][j].Value = false

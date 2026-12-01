@@ -1,5 +1,6 @@
 package main
 
+import "github.com/Alihkhawaher/syncthing/tray/internal/syncthing"
 import (
 	"context"
 	"fmt"
@@ -59,7 +60,7 @@ type foldersPage struct {
 	rows map[string]*folderRowW
 	pend map[string]*pendingW
 
-	stats        map[string]FolderStats
+	stats        map[string]syncthing.FolderStats
 	statsAt      time.Time
 	statsLoading bool
 	home         string // "~" in folder paths
@@ -76,10 +77,10 @@ type foldersPage struct {
 	// Accepting a share request.
 	acc struct {
 		open        bool
-		p           PendingFolder
+		p           syncthing.PendingFolder
 		devName     string
 		existing    *FolderView
-		base        FolderSettings
+		base        syncthing.FolderSettings
 		ready, busy bool
 		home        string
 		path        widget.Editor
@@ -91,7 +92,7 @@ type foldersPage struct {
 	// Ignoring a share request for good.
 	ign struct {
 		open       bool
-		p          PendingFolder
+		p          syncthing.PendingFolder
 		devName    string
 		ok, cancel widget.Clickable
 		dlg        dialog
@@ -123,7 +124,7 @@ func (p *foldersPage) row(id string) *folderRowW {
 	return p.rows[id]
 }
 
-func (p *foldersPage) pw(pf PendingFolder) *pendingW {
+func (p *foldersPage) pw(pf syncthing.PendingFolder) *pendingW {
 	if p.pend == nil {
 		p.pend = map[string]*pendingW{}
 	}
@@ -458,7 +459,7 @@ func sharedWith(gtx C, th *material.Theme, snap Snapshot, f FolderView) D {
 	return layout.Flex{}.Layout(gtx, ch...)
 }
 
-func (p *foldersPage) pendingCard(gtx C, u *UI, snap Snapshot, pf PendingFolder) D {
+func (p *foldersPage) pendingCard(gtx C, u *UI, snap Snapshot, pf syncthing.PendingFolder) D {
 	th := u.th
 	w := p.pw(pf)
 	dev := deviceName(snap, pf.Device)
@@ -498,7 +499,7 @@ func (p *foldersPage) pendingCard(gtx C, u *UI, snap Snapshot, pf PendingFolder)
 	})
 }
 
-func (p *foldersPage) openAccept(u *UI, snap Snapshot, pf PendingFolder) {
+func (p *foldersPage) openAccept(u *UI, snap Snapshot, pf syncthing.PendingFolder) {
 	a := &p.acc
 	a.open, a.p, a.devName, a.ready, a.busy, a.err = true, pf, deviceName(snap, pf.Device), false, false, ""
 	a.existing = nil

@@ -1,5 +1,6 @@
 package main
 
+import "github.com/Alihkhawaher/syncthing/tray/internal/syncthing"
 import (
 	"context"
 	"fmt"
@@ -30,7 +31,7 @@ type deviceForm struct {
 
 	share    map[string]*widget.Bool // folder ID → ticked
 	shareWas map[string]bool         // what was shared when the form opened
-	folders  []DevFolder
+	folders  []syncthing.DevFolder
 
 	advanced    bool
 	advClk      widget.Clickable
@@ -42,7 +43,7 @@ type deviceForm struct {
 	// base is what the fields started from: the device as it was (edit) or
 	// Syncthing's defaults for a new device. Only fields that differ from
 	// it are written, so a stale form never overwrites other changes.
-	base DeviceSettings
+	base syncthing.DeviceSettings
 
 	busy     bool   // guarded by devicesPage.mu
 	err      string // guarded by devicesPage.mu
@@ -50,14 +51,14 @@ type deviceForm struct {
 	gen      int    // guarded by devicesPage.mu: which opening of the form a save belongs to
 }
 
-func (f *deviceForm) reset(p *devicesPage, data devData, base DeviceSettings) {
+func (f *deviceForm) reset(p *devicesPage, data devData, base syncthing.DeviceSettings) {
 	f.open, f.edit, f.editID, f.accept = true, false, "", false
 	for _, e := range []*widget.Editor{&f.id, &f.name, &f.addrs, &f.send, &f.recv} {
 		e.SingleLine = true
 		e.SetText("")
 	}
 	f.base = base
-	f.addrs.SetText(addressesText(base.Addresses))
+	f.addrs.SetText(syncthing.AddressesText(base.Addresses))
 	f.send.SetText(strconv.Itoa(base.MaxSendKbps))
 	f.recv.SetText(strconv.Itoa(base.MaxRecvKbps))
 	f.introducer.Value, f.autoAccept.Value, f.untrusted.Value = base.Introducer, base.AutoAcceptFolders, base.Untrusted
@@ -81,7 +82,7 @@ func (f *deviceForm) reset(p *devicesPage, data devData, base DeviceSettings) {
 
 // openAdd opens the form for a new device; from a request (req.DeviceID set)
 // it is filled in with that device's ID and name.
-func (f *deviceForm) openAdd(p *devicesPage, data devData, snap Snapshot, req PendingDevice) {
+func (f *deviceForm) openAdd(p *devicesPage, data devData, snap Snapshot, req syncthing.PendingDevice) {
 	f.reset(p, data, data.defaults)
 	if req.DeviceID != "" {
 		f.accept = true
@@ -90,7 +91,7 @@ func (f *deviceForm) openAdd(p *devicesPage, data devData, snap Snapshot, req Pe
 	}
 }
 
-func (f *deviceForm) openEdit(p *devicesPage, data devData, snap Snapshot, d DeviceSettings) {
+func (f *deviceForm) openEdit(p *devicesPage, data devData, snap Snapshot, d syncthing.DeviceSettings) {
 	f.reset(p, data, d)
 	f.edit, f.editID = true, d.DeviceID
 	f.id.SetText(d.DeviceID)
@@ -118,11 +119,11 @@ func (f *deviceForm) untrustedDrops() []string {
 }
 
 // idState explains the typed ID: ok to add, and a line of text with its colour.
-func (f *deviceForm) idState(data devData, snap Snapshot) (chk idCheck, ok bool, msg string, col color.NRGBA) {
+func (f *deviceForm) idState(data devData, snap Snapshot) (chk syncthing.IDCheck, ok bool, msg string, col color.NRGBA) {
 	if f.edit {
-		return idCheck{ID: f.editID, OK: true}, true, "", cFaint
+		return syncthing.IDCheck{ID: f.editID, OK: true}, true, "", cFaint
 	}
-	chk = checkDeviceID(f.id.Text())
+	chk = syncthing.CheckDeviceID(f.id.Text())
 	switch {
 	case chk.Empty:
 		return chk, false, "56 letters and digits, like the ID under This PC. Dashes and spaces don't matter.", cFaint
@@ -132,25 +133,25 @@ func (f *deviceForm) idState(data devData, snap Snapshot) (chk idCheck, ok bool,
 			col = cAmber
 		}
 		return chk, false, chk.Msg, col
-	case sameDevice(chk.ID, snap.MyID):
+	case syncthing.SameDevice(chk.ID, snap.MyID):
 		return chk, false, "That is this PC's own ID. Enter the other device's ID.", cRed
 	}
 	for id, c := range data.configs {
-		if sameDevice(id, chk.ID) {
+		if syncthing.SameDevice(id, chk.ID) {
 			name := c.Name
 			if name == "" {
-				name = shortID(id)
+				name = syncthing.ShortID(id)
 			}
 			return chk, false, "This device is already added, as " + name + ".", cRed
 		}
 	}
 	for _, ig := range data.ignored {
-		if sameDevice(ig.DeviceID, chk.ID) {
+		if syncthing.SameDevice(ig.DeviceID, chk.ID) {
 			return chk, true, "✓ Valid. It is on your ignored list; adding it takes it off.", cAmber
 		}
 	}
 	for _, r := range snap.PendingDevices {
-		if sameDevice(r.DeviceID, chk.ID) {
+		if syncthing.SameDevice(r.DeviceID, chk.ID) {
 			from := ""
 			if r.Address != "" {
 				from = " from " + r.Address
@@ -186,7 +187,7 @@ func (f *deviceForm) handle(gtx C, u *UI, p *devicesPage, snap Snapshot, data de
 		if c := f.nearbyClk[n.DeviceID]; c != nil && c.Clicked(gtx) {
 			f.id.SetText(n.DeviceID)
 			for _, r := range snap.PendingDevices {
-				if sameDevice(r.DeviceID, n.DeviceID) && f.name.Text() == "" {
+				if syncthing.SameDevice(r.DeviceID, n.DeviceID) && f.name.Text() == "" {
 					f.name.SetText(r.Name)
 				}
 			}
@@ -204,7 +205,7 @@ func (f *deviceForm) handle(gtx C, u *UI, p *devicesPage, snap Snapshot, data de
 		f.err = msg
 		p.mu.Unlock()
 	}
-	addrs, err := parseAddresses(f.addrs.Text())
+	addrs, err := syncthing.ParseAddresses(f.addrs.Text())
 	if err != nil {
 		setErr(err.Error())
 		f.advanced = true
@@ -217,14 +218,14 @@ func (f *deviceForm) handle(gtx C, u *UI, p *devicesPage, snap Snapshot, data de
 		f.advanced = true
 		return
 	}
-	d := DeviceSettings{
+	d := syncthing.DeviceSettings{
 		DeviceID: chk.ID, Name: strings.TrimSpace(f.name.Text()), Addresses: addrs, Compression: f.comp.Value,
 		Introducer: f.introducer.Value, AutoAcceptFolders: f.autoAccept.Value, Untrusted: f.untrusted.Value,
 		MaxSendKbps: send, MaxRecvKbps: recv,
 	}
 	// Folder shares to change. An untrusted device gets folders only with a
 	// per-folder password, which this form doesn't set: none are changed.
-	var shareOn, shareOff []DevFolder
+	var shareOn, shareOff []syncthing.DevFolder
 	if !d.Untrusted {
 		for _, fo := range f.folders {
 			b := f.share[fo.ID]
@@ -240,7 +241,7 @@ func (f *deviceForm) handle(gtx C, u *UI, p *devicesPage, snap Snapshot, data de
 	}
 	name := d.Name
 	if name == "" {
-		name = "Device " + shortID(d.DeviceID)
+		name = "Device " + syncthing.ShortID(d.DeviceID)
 	}
 	var msg string
 	switch {
@@ -349,7 +350,7 @@ func (f *deviceForm) layout(gtx C, u *UI, p *devicesPage, snap Snapshot, data de
 	case f.edit:
 		title, saveTxt = "Edit "+strings.TrimSpace(f.name.Text()), "Save"
 		if strings.TrimSpace(f.name.Text()) == "" {
-			title = "Edit device " + shortID(f.editID)
+			title = "Edit device " + syncthing.ShortID(f.editID)
 		}
 	case f.accept:
 		title, saveTxt = "Accept a device", "Accept and add"
@@ -378,7 +379,7 @@ func (f *deviceForm) layout(gtx C, u *UI, p *devicesPage, snap Snapshot, data de
 	if !f.edit && idMsg != "" {
 		gap(4)
 		items = append(items, lbl(th, 12, idMsg, idCol).Layout)
-		if ok && chk.ID != "" && normalizeIDText(f.id.Text()) != normalizeIDText(chk.ID) {
+		if ok && chk.ID != "" && syncthing.NormalizeIDText(f.id.Text()) != syncthing.NormalizeIDText(chk.ID) {
 			items = append(items, oneLine(lbl(th, 11, "Will be saved as "+chk.ID, cFaint)).Layout)
 		}
 	}
@@ -398,18 +399,18 @@ func (f *deviceForm) layout(gtx C, u *UI, p *devicesPage, snap Snapshot, data de
 				return layout.Inset{Bottom: 4}.Layout(gtx, func(gtx C) D {
 					return clk.Layout(gtx, func(gtx C) D {
 						bg := cBg
-						if clk.Hovered() || sameDevice(n.DeviceID, chk.ID) {
+						if clk.Hovered() || syncthing.SameDevice(n.DeviceID, chk.ID) {
 							bg = cCardHi
 						}
 						name := "Syncthing device"
 						for _, r := range snap.PendingDevices {
-							if sameDevice(r.DeviceID, n.DeviceID) && r.Name != "" {
+							if syncthing.SameDevice(r.DeviceID, n.DeviceID) && r.Name != "" {
 								name = r.Name
 							}
 						}
 						var hosts []string
 						for _, a := range n.Addresses {
-							if h := hostOf(a); !slices.Contains(hosts, h) {
+							if h := syncthing.HostOf(a); !slices.Contains(hosts, h) {
 								hosts = append(hosts, h)
 							}
 						}
@@ -419,7 +420,7 @@ func (f *deviceForm) layout(gtx C, u *UI, p *devicesPage, snap Snapshot, data de
 								layout.Rigid(layout.Spacer{Width: 10}.Layout),
 								layout.Rigid(bold(lbl(th, 13, name, cText)).Layout),
 								layout.Rigid(layout.Spacer{Width: 10}.Layout),
-								layout.Flexed(1, oneLine(lbl(th, 12, "ID "+shortID(n.DeviceID)+"  ·  "+strings.Join(hosts, ", "), cMuted)).Layout),
+								layout.Flexed(1, oneLine(lbl(th, 12, "ID "+syncthing.ShortID(n.DeviceID)+"  ·  "+strings.Join(hosts, ", "), cMuted)).Layout),
 								layout.Rigid(lbl(th, 12, "Use this", cAccent).Layout),
 							)
 						})

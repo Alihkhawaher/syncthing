@@ -22,49 +22,49 @@ var (
 	shell32  = windows.NewLazySystemDLL("shell32.dll")
 	kernel32 = windows.NewLazySystemDLL("kernel32.dll")
 
-	pRegisterClassExW        = user32.NewProc("RegisterClassExW")
-	pCreateWindowExW         = user32.NewProc("CreateWindowExW")
-	pDefWindowProcW          = user32.NewProc("DefWindowProcW")
-	pGetMessageW             = user32.NewProc("GetMessageW")
-	pTranslateMessage        = user32.NewProc("TranslateMessage")
-	pDispatchMessageW        = user32.NewProc("DispatchMessageW")
-	pPostMessageW            = user32.NewProc("PostMessageW")
-	pPostQuitMessage         = user32.NewProc("PostQuitMessage")
-	pCreatePopupMenu         = user32.NewProc("CreatePopupMenu")
-	pAppendMenuW             = user32.NewProc("AppendMenuW")
-	pSetMenuDefaultItem      = user32.NewProc("SetMenuDefaultItem")
-	pTrackPopupMenu          = user32.NewProc("TrackPopupMenu")
-	pDestroyMenu             = user32.NewProc("DestroyMenu")
-	pSetForegroundWindow     = user32.NewProc("SetForegroundWindow")
-	pGetCursorPos            = user32.NewProc("GetCursorPos")
-	pRegisterWindowMessageW  = user32.NewProc("RegisterWindowMessageW")
-	pCreateIconIndirect      = user32.NewProc("CreateIconIndirect")
-	pDestroyIcon             = user32.NewProc("DestroyIcon")
-	pFindWindowW             = user32.NewProc("FindWindowW")
-	pDestroyWindow           = user32.NewProc("DestroyWindow")
-	pCreateDIBSection        = gdi32.NewProc("CreateDIBSection")
-	pCreateBitmap            = gdi32.NewProc("CreateBitmap")
-	pDeleteObject            = gdi32.NewProc("DeleteObject")
-	pShellNotifyIconW        = shell32.NewProc("Shell_NotifyIconW")
-	pGetModuleHandleW        = kernel32.NewProc("GetModuleHandleW")
-	pCreateMutexW            = kernel32.NewProc("CreateMutexW")
+	pRegisterClassExW                        = user32.NewProc("RegisterClassExW")
+	pCreateWindowExW                         = user32.NewProc("CreateWindowExW")
+	pDefWindowProcW                          = user32.NewProc("DefWindowProcW")
+	pGetMessageW                             = user32.NewProc("GetMessageW")
+	pTranslateMessage                        = user32.NewProc("TranslateMessage")
+	pDispatchMessageW                        = user32.NewProc("DispatchMessageW")
+	pPostMessageW                            = user32.NewProc("PostMessageW")
+	pPostQuitMessage                         = user32.NewProc("PostQuitMessage")
+	pCreatePopupMenu                         = user32.NewProc("CreatePopupMenu")
+	pAppendMenuW                             = user32.NewProc("AppendMenuW")
+	pSetMenuDefaultItem                      = user32.NewProc("SetMenuDefaultItem")
+	pTrackPopupMenu                          = user32.NewProc("TrackPopupMenu")
+	pDestroyMenu                             = user32.NewProc("DestroyMenu")
+	pSetForegroundWindow                     = user32.NewProc("SetForegroundWindow")
+	pGetCursorPos                            = user32.NewProc("GetCursorPos")
+	pRegisterWindowMessageW                  = user32.NewProc("RegisterWindowMessageW")
+	pCreateIconIndirect                      = user32.NewProc("CreateIconIndirect")
+	pDestroyIcon                             = user32.NewProc("DestroyIcon")
+	pFindWindowW                             = user32.NewProc("FindWindowW")
+	pDestroyWindow                           = user32.NewProc("DestroyWindow")
+	pCreateDIBSection                        = gdi32.NewProc("CreateDIBSection")
+	pCreateBitmap                            = gdi32.NewProc("CreateBitmap")
+	pDeleteObject                            = gdi32.NewProc("DeleteObject")
+	pShellNotifyIconW                        = shell32.NewProc("Shell_NotifyIconW")
+	pGetModuleHandleW                        = kernel32.NewProc("GetModuleHandleW")
+	pCreateMutexW                            = kernel32.NewProc("CreateMutexW")
 	pSetCurrentProcessExplicitAppUserModelID = shell32.NewProc("SetCurrentProcessExplicitAppUserModelID")
 )
 
 const (
-	wmApp           = 0x8000
-	wmTrayCallback  = wmApp + 1
-	wmTrayUpdate    = wmApp + 2
-	wmTrayBalloon   = wmApp + 3
-	wmShowWindowCmd = wmApp + 4 // sent by a second sttray.exe
-	wmTrayQuit      = wmApp + 5
-	wmAppQuit       = wmApp + 6 // sent by "sttray.exe uninstall/install": quit the whole app
+	wmApp             = 0x8000
+	wmTrayCallback    = wmApp + 1
+	wmTrayUpdate      = wmApp + 2
+	wmTrayBalloon     = wmApp + 3
+	wmShowWindowCmd   = wmApp + 4 // sent by a second sttray.exe
+	wmTrayQuit        = wmApp + 5
+	wmAppQuit         = wmApp + 6 // sent by "sttray.exe uninstall/install": quit the whole app
 	wmQueryEndSession = 0x0011
 	wmEndSession      = 0x0016
-	wmCommand       = 0x0111
-	wmContextMenu   = 0x007B
-	wmLButtonUp     = 0x0202
-	wmDestroy       = 0x0002
+	wmCommand         = 0x0111
+	wmContextMenu     = 0x007B
+	wmLButtonUp       = 0x0202
+	wmDestroy         = 0x0002
 
 	ninSelect           = 0x0400
 	ninKeySelect        = 0x0401
@@ -149,20 +149,20 @@ type Tray struct {
 	hwnd           uintptr
 	taskbarCreated uint32
 
-	mu        sync.Mutex
-	icon      *image.NRGBA
-	tip       string
-	balloonT  string
-	balloonM  string
-	hIcon     uintptr
-	hBalloon  uintptr
-	added     bool
-	menu      func() []MenuItem
-	onCommand func(id int)
-	onOpen    func()
-	onShow    func(page int) // from a second sttray.exe
-	onQuit       func() // from the installer
-	onEndSession func() // Windows shutting down / signing out; must be quick
+	mu           sync.Mutex
+	icon         *image.NRGBA
+	tip          string
+	balloonT     string
+	balloonM     string
+	hIcon        uintptr
+	hBalloon     uintptr
+	added        bool
+	menu         func() []MenuItem
+	onCommand    func(id int)
+	onOpen       func()
+	onShow       func(page int) // from a second sttray.exe
+	onQuit       func()         // from the installer
+	onEndSession func()         // Windows shutting down / signing out; must be quick
 	onBalloon    func()
 }
 

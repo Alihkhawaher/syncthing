@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"github.com/Alihkhawaher/syncthing/tray/internal/syncthing"
 	"image"
 	"image/color"
 	"io"
@@ -29,12 +30,12 @@ import (
 // devData is what the page fetches itself (the event-driven State has the
 // connections and the requests).
 type devData struct {
-	configs  map[string]DeviceSettings // by device ID
-	folders  []DevFolder
-	ignored  []IgnoredDevice
-	nearby   []NearbyDevice
-	stats    map[string]DeviceStats
-	defaults DeviceSettings // what Syncthing gives a new device
+	configs  map[string]syncthing.DeviceSettings // by device ID
+	folders  []syncthing.DevFolder
+	ignored  []syncthing.IgnoredDevice
+	nearby   []syncthing.NearbyDevice
+	stats    map[string]syncthing.DeviceStats
+	defaults syncthing.DeviceSettings // what Syncthing gives a new device
 }
 
 type devRowW struct {
@@ -155,7 +156,7 @@ func (p *devicesPage) refresh(u *UI, snap Snapshot, force bool) {
 	}()
 }
 
-func fetchDevData(c *Client, myID string) (devData, error) {
+func fetchDevData(c *syncthing.Client, myID string) (devData, error) {
 	var d devData
 	if c == nil {
 		return d, fmt.Errorf("Syncthing is not running")
@@ -166,7 +167,7 @@ func fetchDevData(c *Client, myID string) (devData, error) {
 	if err != nil {
 		return d, err
 	}
-	d.configs = map[string]DeviceSettings{}
+	d.configs = map[string]syncthing.DeviceSettings{}
 	for _, dc := range cfgs {
 		d.configs[dc.DeviceID] = dc
 	}
@@ -189,25 +190,25 @@ func fetchDevData(c *Client, myID string) (devData, error) {
 
 // nearbyFrom keeps the discovered devices that aren't this PC, added or
 // ignored: on a LAN these are the other Syncthings local discovery heard.
-func nearbyFrom(disc map[string][]string, configs map[string]DeviceSettings, ignored []IgnoredDevice, myID string) []NearbyDevice {
-	var out []NearbyDevice
+func nearbyFrom(disc map[string][]string, configs map[string]syncthing.DeviceSettings, ignored []syncthing.IgnoredDevice, myID string) []syncthing.NearbyDevice {
+	var out []syncthing.NearbyDevice
 	for id, addrs := range disc {
-		if sameDevice(id, myID) || len(addrs) == 0 {
+		if syncthing.SameDevice(id, myID) || len(addrs) == 0 {
 			continue
 		}
 		known := false
 		for cid := range configs {
-			if sameDevice(cid, id) {
+			if syncthing.SameDevice(cid, id) {
 				known = true
 			}
 		}
 		for _, ig := range ignored {
-			if sameDevice(ig.DeviceID, id) {
+			if syncthing.SameDevice(ig.DeviceID, id) {
 				known = true
 			}
 		}
 		if !known {
-			out = append(out, NearbyDevice{DeviceID: id, Addresses: addrs})
+			out = append(out, syncthing.NearbyDevice{DeviceID: id, Addresses: addrs})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].DeviceID < out[j].DeviceID })
@@ -215,7 +216,7 @@ func nearbyFrom(disc map[string][]string, configs map[string]DeviceSettings, ign
 }
 
 // run does a change in the background, shows its outcome and refetches.
-func (p *devicesPage) run(u *UI, snap Snapshot, busyID, okMsg string, f func(ctx context.Context, c *Client) error) {
+func (p *devicesPage) run(u *UI, snap Snapshot, busyID, okMsg string, f func(ctx context.Context, c *syncthing.Client) error) {
 	if u.a.demo {
 		p.setStatus("Demo: nothing was changed.", false)
 		return
@@ -323,7 +324,7 @@ func (p *devicesPage) layout(gtx C, u *UI, snap Snapshot) D {
 
 	// --- clicks ---
 	if p.add.Clicked(gtx) && loadedOK(data) {
-		p.form.openAdd(p, data, snap, PendingDevice{})
+		p.form.openAdd(p, data, snap, syncthing.PendingDevice{})
 	}
 	if p.copyID.Clicked(gtx) || p.big.copy.Clicked(gtx) {
 		copyText(gtx, snap.MyID)
@@ -349,13 +350,13 @@ func (p *devicesPage) layout(gtx C, u *UI, snap Snapshot) D {
 		}
 		if w.ignore.Clicked(gtx) {
 			p.run(u, snap, r.DeviceID, pendingName(r)+" is ignored: it can't ask again. Un-ignore it at the bottom of this page.",
-				func(ctx context.Context, c *Client) error {
-					return c.IgnoreDevice(ctx, IgnoredDevice{DeviceID: r.DeviceID, Name: r.Name, Address: r.Address, Time: time.Now()})
+				func(ctx context.Context, c *syncthing.Client) error {
+					return c.IgnoreDevice(ctx, syncthing.IgnoredDevice{DeviceID: r.DeviceID, Name: r.Name, Address: r.Address, Time: time.Now()})
 				})
 		}
 		if w.dismiss.Clicked(gtx) {
 			p.run(u, snap, r.DeviceID, "Dismissed. If "+pendingName(r)+" tries again, it shows here again.",
-				func(ctx context.Context, c *Client) error { return c.DismissPendingDevice(ctx, r.DeviceID) })
+				func(ctx context.Context, c *syncthing.Client) error { return c.DismissPendingDevice(ctx, r.DeviceID) })
 		}
 	}
 	for _, d := range snap.Devices {
@@ -373,7 +374,7 @@ func (p *devicesPage) layout(gtx C, u *UI, snap Snapshot) D {
 			if d.Paused {
 				msg = d.Name + " is resumed."
 			}
-			p.run(u, snap, d.ID, msg, func(ctx context.Context, c *Client) error { return c.SetDevicePaused(ctx, d.ID, !d.Paused) })
+			p.run(u, snap, d.ID, msg, func(ctx context.Context, c *syncthing.Client) error { return c.SetDevicePaused(ctx, d.ID, !d.Paused) })
 		}
 		if w.remove.Clicked(gtx) {
 			p.confirm.open, p.confirm.id, p.confirm.name = true, d.ID, d.Name
@@ -383,7 +384,7 @@ func (p *devicesPage) layout(gtx C, u *UI, snap Snapshot) D {
 		ig := ig
 		if p.unignoreW(ig.DeviceID).Clicked(gtx) {
 			p.run(u, snap, ig.DeviceID, "Un-ignored. If it tries to connect again, it asks here.",
-				func(ctx context.Context, c *Client) error { return c.UnignoreDevice(ctx, ig.DeviceID) })
+				func(ctx context.Context, c *syncthing.Client) error { return c.UnignoreDevice(ctx, ig.DeviceID) })
 		}
 	}
 	if p.confirm.cancel.Clicked(gtx) {
@@ -393,7 +394,7 @@ func (p *devicesPage) layout(gtx C, u *UI, snap Snapshot) D {
 		id, name := p.confirm.id, p.confirm.name
 		p.confirm.open = false
 		p.run(u, snap, id, name+" is removed. No files were deleted; its folders here stay as they are.",
-			func(ctx context.Context, c *Client) error { return c.RemoveDevice(ctx, id) })
+			func(ctx context.Context, c *syncthing.Client) error { return c.RemoveDevice(ctx, id) })
 	}
 	p.form.handle(gtx, u, p, snap, data)
 
@@ -518,7 +519,7 @@ func (p *devicesPage) statusLine(gtx C, th *material.Theme, loadErr string, runn
 
 // --- requests ---
 
-func (p *devicesPage) requestCard(gtx C, th *material.Theme, r PendingDevice, ready bool) D {
+func (p *devicesPage) requestCard(gtx C, th *material.Theme, r syncthing.PendingDevice, ready bool) D {
 	w := p.reqW(r.DeviceID)
 	busy := p.isBusy(r.DeviceID)
 	return layout.Inset{Bottom: 12}.Layout(gtx, func(gtx C) D {
@@ -532,7 +533,7 @@ func (p *devicesPage) requestCard(gtx C, th *material.Theme, r PendingDevice, re
 					return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 						layout.Rigid(bold(lbl(th, 15, pendingName(r)+" wants to connect", cText)).Layout),
 						layout.Rigid(layout.Spacer{Height: 3}.Layout),
-						layout.Rigid(oneLine(lbl(th, 12, "Device "+shortID(r.DeviceID)+where+" · "+ago(r.Time), cMuted)).Layout),
+						layout.Rigid(oneLine(lbl(th, 12, "Device "+syncthing.ShortID(r.DeviceID)+where+" · "+ago(r.Time), cMuted)).Layout),
 						layout.Rigid(layout.Spacer{Height: 3}.Layout),
 						layout.Rigid(lbl(th, 12, "Accept only if you know this device. Ignore: it can't ask again. Dismiss: hide this until it tries again.", cFaint).Layout),
 					)
@@ -560,7 +561,7 @@ func (p *devicesPage) thisPC(gtx C, th *material.Theme, snap Snapshot, data devD
 					layout.Rigid(lbl(th, 13, "Syncthing is not running. This PC's device ID shows here when it is.", cMuted).Layout),
 				)
 			}
-			l1, l2 := idLines(snap.MyID)
+			l1, l2 := syncthing.IDLines(snap.MyID)
 			p.mu.Lock()
 			copied := time.Since(p.copiedAt) < 3*time.Second
 			p.mu.Unlock()
@@ -725,9 +726,9 @@ func (p *devicesPage) deviceCard(gtx C, th *material.Theme, snap Snapshot, data 
 			layout.Rigid(layout.Spacer{Height: 6}.Layout),
 			// How it is connected.
 			layout.Rigid(func(gtx C) D {
-				parts := []string{"ID " + shortID(d.ID)}
+				parts := []string{"ID " + syncthing.ShortID(d.ID)}
 				if d.Connected {
-					if k := connKind(d.Type); k != "" {
+					if k := syncthing.ConnKind(d.Type); k != "" {
 						parts = append(parts, k)
 					}
 					if d.Address != "" {
@@ -737,7 +738,7 @@ func (p *devicesPage) deviceCard(gtx C, th *material.Theme, snap Snapshot, data 
 						parts = append(parts, "Syncthing "+d.Version)
 					}
 				} else if hasCfg {
-					parts = append(parts, "Addresses: "+addressesText(cfg.Addresses))
+					parts = append(parts, "Addresses: "+syncthing.AddressesText(cfg.Addresses))
 				}
 				return oneLine(lbl(th, 12, strings.Join(parts, "  ·  "), cMuted)).Layout(gtx)
 			}),
@@ -805,7 +806,7 @@ func (p *devicesPage) deviceCard(gtx C, th *material.Theme, snap Snapshot, data 
 					flags = append(flags, fmt.Sprintf("limits ↑ %s ↓ %s", kbpsText(cfg.MaxSendKbps), kbpsText(cfg.MaxRecvKbps)))
 				}
 				if cfg.IntroducedBy != "" {
-					flags = append(flags, "added by introducer "+shortID(cfg.IntroducedBy))
+					flags = append(flags, "added by introducer "+syncthing.ShortID(cfg.IntroducedBy))
 				}
 				if len(flags) == 0 {
 					return D{}
@@ -833,14 +834,14 @@ func labelChip(gtx C, th *material.Theme, txt string) D {
 	})
 }
 
-func (p *devicesPage) ignoredRow(gtx C, th *material.Theme, ig IgnoredDevice) D {
+func (p *devicesPage) ignoredRow(gtx C, th *material.Theme, ig syncthing.IgnoredDevice) D {
 	clk := p.unignoreW(ig.DeviceID)
 	busy := p.isBusy(ig.DeviceID)
 	name := ig.Name
 	if name == "" {
-		name = "Device " + shortID(ig.DeviceID)
+		name = "Device " + syncthing.ShortID(ig.DeviceID)
 	}
-	parts := []string{"ID " + shortID(ig.DeviceID)}
+	parts := []string{"ID " + syncthing.ShortID(ig.DeviceID)}
 	if ig.Address != "" {
 		parts = append(parts, ig.Address)
 	}

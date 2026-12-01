@@ -1,4 +1,4 @@
-package main
+package syncthing
 
 import (
 	"encoding/base32"
@@ -14,8 +14,8 @@ import (
 
 const deviceIDChars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
 
-// idCheck is the result of checking a typed or pasted device ID.
-type idCheck struct {
+// IDCheck is the result of checking a typed or pasted device ID.
+type IDCheck struct {
 	ID    string // canonical form (with check letters and dashes) when OK
 	OK    bool
 	Empty bool
@@ -23,10 +23,10 @@ type idCheck struct {
 	Typed int    // letters typed so far (without dashes and spaces)
 }
 
-// normalizeIDText does what Syncthing does before parsing: drops padding,
+// NormalizeIDText does what Syncthing does before parsing: drops padding,
 // dashes and spaces (here all white space, for pasted text), upper-cases,
 // and reads 0, 1 and 8 as O, I and B, which a person easily mistypes.
-func normalizeIDText(s string) string {
+func NormalizeIDText(s string) string {
 	s = strings.ToUpper(s)
 	var b strings.Builder
 	for _, r := range s {
@@ -45,10 +45,10 @@ func normalizeIDText(s string) string {
 	return b.String()
 }
 
-// checkDeviceID validates s the way Syncthing will, and explains a problem.
-func checkDeviceID(s string) idCheck {
-	id := normalizeIDText(s)
-	res := idCheck{Typed: len([]rune(id))}
+// CheckDeviceID validates s the way Syncthing will, and explains a problem.
+func CheckDeviceID(s string) IDCheck {
+	id := NormalizeIDText(s)
+	res := IDCheck{Typed: len([]rune(id))}
 	if id == "" {
 		res.Empty = true
 		return res
@@ -93,12 +93,12 @@ func checkDeviceID(s string) idCheck {
 		res.Msg = "This is not a device ID."
 		return res
 	}
-	res.ID, res.OK = formatDeviceID(raw), true
+	res.ID, res.OK = FormatDeviceID(raw), true
 	return res
 }
 
-// formatDeviceID turns the 32 bytes of an ID into its canonical text.
-func formatDeviceID(raw []byte) string {
+// FormatDeviceID turns the 32 bytes of an ID into its canonical text.
+func FormatDeviceID(raw []byte) string {
 	s := strings.TrimRight(base32.StdEncoding.EncodeToString(raw), "=")
 	var withCheck strings.Builder
 	for i := range 4 {
@@ -140,26 +140,26 @@ func luhn32(s string) (byte, bool) {
 	return deviceIDChars[(32-sum%32)%32], true
 }
 
-// sameDevice compares two IDs in any accepted spelling.
-func sameDevice(a, b string) bool {
-	ca, cb := checkDeviceID(a), checkDeviceID(b)
+// SameDevice compares two IDs in any accepted spelling.
+func SameDevice(a, b string) bool {
+	ca, cb := CheckDeviceID(a), CheckDeviceID(b)
 	if ca.OK && cb.OK {
 		return ca.ID == cb.ID
 	}
-	return normalizeIDText(a) == normalizeIDText(b)
+	return NormalizeIDText(a) == NormalizeIDText(b)
 }
 
-// shortID is the first group, as Syncthing shows it.
-func shortID(id string) string {
+// ShortID is the first group, as Syncthing shows it.
+func ShortID(id string) string {
 	if i := strings.IndexByte(id, '-'); i > 0 {
 		return id[:i]
 	}
 	return id[:min(len(id), 7)]
 }
 
-// idLines splits a canonical ID into two lines of four groups, the way it
+// IDLines splits a canonical ID into two lines of four groups, the way it
 // is easiest to read out.
-func idLines(id string) (string, string) {
+func IDLines(id string) (string, string) {
 	g := strings.Split(id, "-")
 	if len(g) != 8 {
 		return id, ""

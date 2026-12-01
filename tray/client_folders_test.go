@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"github.com/Alihkhawaher/syncthing/tray/internal/syncthing"
 	"reflect"
 	"strings"
 	"testing"
@@ -29,7 +30,7 @@ const folderJSON = `{
 }`
 
 func TestFolderSettingsDecode(t *testing.T) {
-	var f FolderSettings
+	var f syncthing.FolderSettings
 	if err := json.Unmarshal([]byte(folderJSON), &f); err != nil {
 		t.Fatal(err)
 	}
@@ -40,10 +41,10 @@ func TestFolderSettingsDecode(t *testing.T) {
 }
 
 // editorFor fills an editor the way the page does.
-func editorFor(t *testing.T, f FolderSettings, ignores []string) *folderEditor {
+func editorFor(t *testing.T, f syncthing.FolderSettings, ignores []string) *folderEditor {
 	t.Helper()
 	e := &folderEditor{}
-	e.fill(f, IgnoreFile{Lines: ignores})
+	e.fill(f, syncthing.IgnoreFile{Lines: ignores})
 	return e
 }
 
@@ -54,32 +55,37 @@ func testSnap() Snapshot {
 // An untouched form must not change anything, whatever the folder has
 // (external versioning, missing params, encrypted devices...).
 func TestEditorUntouchedIsNoChange(t *testing.T) {
-	var base FolderSettings
+	var base syncthing.FolderSettings
 	if err := json.Unmarshal([]byte(folderJSON), &base); err != nil {
 		t.Fatal(err)
 	}
-	variants := []func(f *FolderSettings){
-		func(f *FolderSettings) {},
-		func(f *FolderSettings) { f.Versioning = Versioning{Type: "trashcan", Params: map[string]string{}} },
-		func(f *FolderSettings) {
-			f.Versioning = Versioning{Type: "simple", Params: map[string]string{"keep": "7", "cleanoutDays": "3"}}
+	variants := []func(f *syncthing.FolderSettings){
+		func(f *syncthing.FolderSettings) {},
+		func(f *syncthing.FolderSettings) {
+			f.Versioning = syncthing.Versioning{Type: "trashcan", Params: map[string]string{}}
 		},
-		func(f *FolderSettings) {
-			f.Versioning = Versioning{Type: "staggered", Params: map[string]string{"maxAge": "1000"}}
+		func(f *syncthing.FolderSettings) {
+			f.Versioning = syncthing.Versioning{Type: "simple", Params: map[string]string{"keep": "7", "cleanoutDays": "3"}}
 		},
-		func(f *FolderSettings) { f.Versioning = Versioning{} },
-		func(f *FolderSettings) { f.RescanIntervalS = 90; f.FSWatcherDelayS = 2.5; f.Order = "" },
-		func(f *FolderSettings) { f.MinDiskFree = DiskSize{Value: 1.5, Unit: "GB"}; f.Type = "receiveencrypted" },
+		func(f *syncthing.FolderSettings) {
+			f.Versioning = syncthing.Versioning{Type: "staggered", Params: map[string]string{"maxAge": "1000"}}
+		},
+		func(f *syncthing.FolderSettings) { f.Versioning = syncthing.Versioning{} },
+		func(f *syncthing.FolderSettings) { f.RescanIntervalS = 90; f.FSWatcherDelayS = 2.5; f.Order = "" },
+		func(f *syncthing.FolderSettings) {
+			f.MinDiskFree = syncthing.DiskSize{Value: 1.5, Unit: "GB"}
+			f.Type = "receiveencrypted"
+		},
 	}
 	for i, v := range variants {
-		f := base.clone()
+		f := base.Clone()
 		v(&f)
 		e := editorFor(t, f, []string{"// x", "*.tmp", ""})
 		got, probs := e.build(testSnap())
 		if len(probs) > 0 {
 			t.Errorf("variant %d: problems %q", i, probs)
 		}
-		if p := folderPatch(f, got); len(p) != 0 {
+		if p := syncthing.FolderPatch(f, got); len(p) != 0 {
 			t.Errorf("variant %d: untouched form changes %v", i, p)
 		}
 		if e.ign.dirty() {
@@ -89,7 +95,7 @@ func TestEditorUntouchedIsNoChange(t *testing.T) {
 }
 
 func TestEditorChangesOnlyWhatChanged(t *testing.T) {
-	var f FolderSettings
+	var f syncthing.FolderSettings
 	if err := json.Unmarshal([]byte(folderJSON), &f); err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +108,7 @@ func TestEditorChangesOnlyWhatChanged(t *testing.T) {
 	if len(probs) > 0 {
 		t.Fatal(probs)
 	}
-	p := folderPatch(f, got)
+	p := syncthing.FolderPatch(f, got)
 	keys := []string{}
 	for k := range p {
 		keys = append(keys, k)
@@ -110,8 +116,8 @@ func TestEditorChangesOnlyWhatChanged(t *testing.T) {
 	if len(p) != 3 || p["label"] != "Projects 2026" || p["rescanIntervalS"] != 7200 || p["devices"] == nil {
 		t.Fatalf("patch %v", p)
 	}
-	devs := p["devices"].([]FolderDevice)
-	want := []FolderDevice{
+	devs := p["devices"].([]syncthing.FolderDevice)
+	want := []syncthing.FolderDevice{
 		{DeviceID: "MYID"},
 		{DeviceID: "NAS", IntroducedBy: "OFFICE", EncryptionPassword: "s3cret"}, // kept whole
 		{DeviceID: "LAPTOP"},
@@ -130,8 +136,8 @@ func TestEditorChangesOnlyWhatChanged(t *testing.T) {
 	e = editorFor(t, f, nil)
 	e.vType = "trashcan"
 	got, _ = e.build(testSnap())
-	p = folderPatch(f, got)
-	v, ok := p["versioning"].(Versioning)
+	p = syncthing.FolderPatch(f, got)
+	v, ok := p["versioning"].(syncthing.Versioning)
 	if !ok || v.Type != "trashcan" || !reflect.DeepEqual(v.Params, map[string]string{"cleanoutDays": "30"}) || len(p) != 1 {
 		t.Fatalf("versioning patch %+v", p)
 	}
@@ -145,17 +151,17 @@ func TestEditorChangesOnlyWhatChanged(t *testing.T) {
 }
 
 func TestNewFolderDefaults(t *testing.T) {
-	def := FolderSettings{Path: "~", RescanIntervalS: 3600, FSWatcherEnabled: true, Versioning: Versioning{Params: map[string]string{}}}
+	def := syncthing.FolderSettings{Path: "~", RescanIntervalS: 3600, FSWatcherEnabled: true, Versioning: syncthing.Versioning{Params: map[string]string{}}}
 	f := withSensibleDefaults(def)
 	if f.Type != "sendreceive" || f.Versioning.Type != "trashcan" || f.Versioning.Params["cleanoutDays"] != "30" {
 		t.Fatalf("%+v", f)
 	}
 	// Syncthing's own default versioning is kept.
-	def.Versioning = Versioning{Type: "staggered", Params: map[string]string{"maxAge": "86400"}}
+	def.Versioning = syncthing.Versioning{Type: "staggered", Params: map[string]string{"maxAge": "86400"}}
 	if g := withSensibleDefaults(def); g.Versioning.Type != "staggered" {
 		t.Fatal("default versioning replaced")
 	}
-	body := newFolderBody(f)
+	body := syncthing.NewFolderBody(f)
 	for _, k := range []string{"id", "label", "path", "type", "devices", "versioning", "paused"} {
 		if _, ok := body[k]; !ok {
 			t.Errorf("new folder body has no %q", k)
@@ -167,12 +173,12 @@ func TestNewFolderDefaults(t *testing.T) {
 }
 
 func TestSuggestPath(t *testing.T) {
-	def := FolderSettings{Path: "~"}
+	def := syncthing.FolderSettings{Path: "~"}
 	got := suggestPath(def, `C:\Users\Sam`, `Design: "final"`, []string{`C:\Users\Sam\Design_ _final_`})
 	if got != `C:\Users\Sam\Design_ _final_ (2)` {
 		t.Errorf("got %q", got)
 	}
-	if got := suggestPath(FolderSettings{Path: `D:\Sync`}, `C:\Users\Sam`, "Photos", nil); got != `D:\Sync\Photos` {
+	if got := suggestPath(syncthing.FolderSettings{Path: `D:\Sync`}, `C:\Users\Sam`, "Photos", nil); got != `D:\Sync\Photos` {
 		t.Errorf("got %q", got)
 	}
 	if !pathInside(`D:\Sync\a`, `d:\sync\`) || pathInside(`D:\Sync2`, `D:\Sync`) {
@@ -195,21 +201,21 @@ func TestFlattenPending(t *testing.T) {
 	if err := json.Unmarshal([]byte(js), &m); err != nil {
 		t.Fatal(err)
 	}
-	ps := flattenPending(m)
+	ps := syncthing.FlattenPending(m)
 	if len(ps) != 3 || ps[0].Device != "DEV2" || !ps[0].ReceiveEncrypted || ps[1].ID != "f2" || ps[1].Name() != "f2" || ps[2].Label != "One" {
 		t.Fatalf("%+v", ps)
 	}
 }
 
 func TestIgnoreFileUnreadable(t *testing.T) {
-	if !(IgnoreFile{Error: "bad"}).Unreadable() {
+	if !(syncthing.IgnoreFile{Error: "bad"}).Unreadable() {
 		t.Error("error without lines must be unreadable")
 	}
-	if (IgnoreFile{Error: "bad", Lines: []string{"x["}}).Unreadable() {
+	if (syncthing.IgnoreFile{Error: "bad", Lines: []string{"x["}}).Unreadable() {
 		t.Error("a parse error with lines is readable")
 	}
 	e := &ignoreEditor{}
-	e.reset(`D:\x`, IgnoreFile{Error: "multiple #escape"})
+	e.reset(`D:\x`, syncthing.IgnoreFile{Error: "multiple #escape"})
 	if e.dirty() {
 		t.Error("an unreadable list must never count as changed (it would be saved)")
 	}
@@ -217,23 +223,23 @@ func TestIgnoreFileUnreadable(t *testing.T) {
 
 // A form that stayed open must not undo what changed elsewhere meanwhile.
 func TestRebasePatch(t *testing.T) {
-	orig := FolderSettings{Label: "A", Devices: []FolderDevice{{DeviceID: "ME"}, {DeviceID: "B"}},
-		Versioning: Versioning{Type: "trashcan", Params: map[string]string{"cleanoutDays": "30"}, CleanupIntervalS: 3600}}
+	orig := syncthing.FolderSettings{Label: "A", Devices: []syncthing.FolderDevice{{DeviceID: "ME"}, {DeviceID: "B"}},
+		Versioning: syncthing.Versioning{Type: "trashcan", Params: map[string]string{"cleanoutDays": "30"}, CleanupIntervalS: 3600}}
 	// Meanwhile: device C added (with a password), versioning cleanup changed.
-	cur := orig.clone()
-	cur.Devices = append(cur.Devices, FolderDevice{DeviceID: "C", EncryptionPassword: "pw"})
+	cur := orig.Clone()
+	cur.Devices = append(cur.Devices, syncthing.FolderDevice{DeviceID: "C", EncryptionPassword: "pw"})
 	cur.Versioning.CleanupIntervalS = 7200
 	// The user ticks D, unticks B and keeps 60 days.
-	edited := orig.clone()
-	edited.Devices = []FolderDevice{{DeviceID: "ME"}, {DeviceID: "D"}}
+	edited := orig.Clone()
+	edited.Devices = []syncthing.FolderDevice{{DeviceID: "ME"}, {DeviceID: "D"}}
 	edited.Versioning.Params["cleanoutDays"] = "60"
-	p := rebasePatch(orig, edited, cur)
-	devs := p["devices"].([]FolderDevice)
-	want := []FolderDevice{{DeviceID: "ME"}, {DeviceID: "C", EncryptionPassword: "pw"}, {DeviceID: "D"}}
+	p := syncthing.RebasePatch(orig, edited, cur)
+	devs := p["devices"].([]syncthing.FolderDevice)
+	want := []syncthing.FolderDevice{{DeviceID: "ME"}, {DeviceID: "C", EncryptionPassword: "pw"}, {DeviceID: "D"}}
 	if !reflect.DeepEqual(devs, want) {
 		t.Fatalf("devices %+v", devs)
 	}
-	v := p["versioning"].(Versioning)
+	v := p["versioning"].(syncthing.Versioning)
 	if v.Params["cleanoutDays"] != "60" || v.CleanupIntervalS != 7200 {
 		t.Fatalf("versioning %+v", v)
 	}
@@ -241,21 +247,21 @@ func TestRebasePatch(t *testing.T) {
 		t.Fatal("label sent though not changed")
 	}
 	// Nothing changed by the user: nothing sent, whatever changed elsewhere.
-	if p := rebasePatch(orig, orig.clone(), cur); len(p) != 0 {
+	if p := syncthing.RebasePatch(orig, orig.Clone(), cur); len(p) != 0 {
 		t.Fatalf("untouched form sends %v", p)
 	}
 	// The user's change was already made elsewhere: nothing to send.
-	if p := rebasePatch(orig, edited, func() FolderSettings { c := edited.clone(); return c }()); len(p) != 0 {
+	if p := syncthing.RebasePatch(orig, edited, func() syncthing.FolderSettings { c := edited.Clone(); return c }()); len(p) != 0 {
 		t.Fatalf("already applied: %v", p)
 	}
 }
 
 func TestShadowedException(t *testing.T) {
-	ls := parseIgnoreLines([]string{"/docs", "!/docs/keep.txt", "!/other.txt", "*.txt"})
-	if j := shadowedBy(ls, 1); j != 0 {
+	ls := syncthing.ParseIgnoreLines([]string{"/docs", "!/docs/keep.txt", "!/other.txt", "*.txt"})
+	if j := syncthing.ShadowedBy(ls, 1); j != 0 {
 		t.Errorf("exception under /docs: shadowed by %d, want 0", j)
 	}
-	if j := shadowedBy(ls, 2); j != -1 {
+	if j := syncthing.ShadowedBy(ls, 2); j != -1 {
 		t.Errorf("exception above *.txt should be fine, got %d", j)
 	}
 }
