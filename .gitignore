@@ -11,3 +11,5 @@
 # Build outputs and the setup program's embedded payload
 *.exe
 *.zip
+# ...except the setup program's placeholder payload (an empty zip; the release script swaps in the real one)
+!/tray/cmd/setup/setup_payload.zip

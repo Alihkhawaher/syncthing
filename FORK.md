@@ -182,28 +182,25 @@ the same way.
 
 ## Building (Windows)
 
-Go 1.26+ and a MinGW gcc (CGO for SQLite):
+The engine needs Go 1.26+ and a MinGW gcc (CGO for SQLite). In `engine\`:
 
 ```
 set CGO_ENABLED=1
-go run script/build.go -no-upgrade build syncthing
+go run build.go -no-upgrade build syncthing
 ```
 
-`-no-upgrade` stops the binary replacing itself with an upstream release.
+`-no-upgrade` stops the binary replacing itself with an upstream release. The result is
+`engine\syncthing.exe`.
 
-The tray (no C compiler needed):
-
-```
-cd tray
-go build -trimpath -ldflags "-H windowsgui -s -w" -o sttray.exe .
-```
-
-Then install both into `bin\` (this PC's settings and logs go to `local\<PC name>\`):
+The tray needs no C compiler. In `tray\`:
 
 ```
-go build -trimpath -ldflags "-H windowsgui -s -w" -o ..\bin\sttray.exe .
+go build -trimpath -ldflags "-H windowsgui -s -w" -o ..\bin\sttray.exe ./cmd/sttray
 ..\bin\sttray.exe install
 ```
+
+`install` takes the fresh `engine\syncthing.exe` and puts both programs in `bin\` (this PC's settings and
+logs go to `local\<PC name>\`). Tests: `go test ./...` in `tray\`.
 
 It starts Syncthing with `STUSNJOURNAL=1` and a two-core cap by default. See
 [tray/README.md](tray/README.md#install-and-uninstall).

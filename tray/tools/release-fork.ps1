@@ -74,8 +74,9 @@ $stver = (& (Join-Path $out 'syncthing.exe') --version) -join ' '
 if ($stver -notmatch [regex]::Escape($Version)) { throw "syncthing.exe reports '$stver', not $Version" }
 
 Write-Host "Building sttray.exe $Version ..."
+$ldflags = "-H windowsgui -s -w -X github.com/Alihkhawaher/syncthing/tray/internal/app.version=$Version"
 Invoke-Checked 'sttray build' {
-    go build -C tray -trimpath -ldflags "-H windowsgui -s -w -X main.version=$Version" -o (Join-Path $out 'sttray.exe') .
+    go build -C tray -trimpath -ldflags $ldflags -o (Join-Path $out 'sttray.exe') ./cmd/sttray
 } | Out-Null
 
 Copy-Item LICENSE, CHANGELOG.md $out
@@ -108,14 +109,16 @@ Compress-Archive -Path (Join-Path $out '*') -DestinationPath $zip -CompressionLe
 # The setup program: the same two programs inside, in a zip the setup build embeds.
 Write-Host "Building the setup program ..."
 $setup = Join-Path $out "SyncthingTray-Setup-$Version.exe"
-$payload = Join-Path $root 'tray\setup_payload.zip'
+# The committed setup_payload.zip is an empty placeholder: swap in the real one for the build only.
+$payload = Join-Path $root 'tray\cmd\setup\setup_payload.zip'
+$placeholder = [IO.File]::ReadAllBytes($payload)
 Compress-Archive -Path (Join-Path $out 'sttray.exe'), (Join-Path $out 'syncthing.exe') -DestinationPath $payload -Force
 try {
     Invoke-Checked 'setup build' {
-        go build -C tray -tags setup -trimpath -ldflags "-H windowsgui -s -w -X main.version=$Version" -o $setup .
+        go build -C tray -trimpath -ldflags $ldflags -o $setup ./cmd/setup
     } | Out-Null
 } finally {
-    Remove-Item $payload -ErrorAction SilentlyContinue
+    [IO.File]::WriteAllBytes($payload, $placeholder)
 }
 
 $sums = Join-Path $out 'sha256sums.txt'

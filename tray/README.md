@@ -275,13 +275,29 @@ sttray.exe --demo            the window with made-up data: no Syncthing, no tray
 ## Building
 
 ```
-go build -trimpath -ldflags "-H windowsgui -s -w" -o sttray.exe .
-go test .
+tray\
+  cmd\sttray\          sttray.exe: just calls the app
+  cmd\setup\           SyncthingTray-Setup-<version>.exe: the app's setup, with both programs embedded
+  internal\app\        the app: window, pages, state, settings, install, Windows integration
+  internal\syncthing\  talking to Syncthing: REST client, device IDs, ignore patterns, diff
+  docs\screenshots\    the README's pictures (made-up data only)
+  tools\               release-fork.ps1 (makes a release: see FORK.md), screenshot.ps1
 ```
 
-No C compiler needed. The setup program is built from this same folder with `-tags setup`, after
-putting `sttray.exe` and `syncthing.exe` into `setup_payload.zip` here (git-ignored);
-`tools\release-fork.ps1` does both (and makes the release: see FORK.md). Its screenshot: `STTRAY_SHOTS_OUT=docs\screenshots go test -run SetupScreenshot .`
+In `tray\` (no C compiler needed):
+
+```
+go build -trimpath -ldflags "-H windowsgui -s -w" -o sttray.exe ./cmd/sttray
+go test ./...
+```
+
+`cmd\setup\setup_payload.zip` is an empty placeholder, so the setup program builds anywhere; a setup built
+from it says its programs are missing. `tools\release-fork.ps1` swaps in the release's two programs for
+its build and puts the placeholder back.
+
+The commands below run tests in `internal\app`, so give output paths in full (`%CD%` is `tray\`). The
+setup window's screenshot: `set STTRAY_SHOTS_OUT=%CD%\docs\screenshots` then
+`go test -run SetupScreenshot ./internal/app`.
 
 **Screenshots** always use made-up data, because this repository is public: copy the build to
 `sttray-demo.exe` (so its window can be told apart from a running tray), run
@@ -291,19 +307,19 @@ the dark theme; `overview-light.png` is `--show=overview --theme=light`. Wait un
 full size (a few seconds) before capturing. The window is found by its exe name, so when another
 demo copy may be open (several builds at once), give yours a name of its own (`sttray-shot-<task>.exe`
 and `-Class` to match), or the capture can be of the other window. The icon sheet:
-`STTRAY_ICONS_OUT=docs\screenshots\icons.png go test -run IconSheet .` The Folders and Ignore list
-pictures can also be drawn off screen (no window needed, e.g. while the desktop isn't drawn over
-Remote Desktop): `STTRAY_SHOTS_OUT=docs\screenshots go test -run FolderScreenshots .`
+`set STTRAY_ICONS_OUT=%CD%\docs\screenshots\icons.png` then `go test -run IconSheet ./internal/app`.
 
-When no window can be captured (the PC is locked, or over a remote session), the Devices screenshots
-can be drawn off-screen with Gio's headless renderer (no title bar):
-`set STTRAY_SHOTS_OUT=docs\screenshots` then `go test -tags shots -run Shots .`
+When no window can be captured (the PC is locked, or over a remote session), pages can be drawn
+off-screen with Gio's headless renderer (no title bar): `set STTRAY_SHOTS_OUT=%CD%\docs\screenshots`, then
+`go test -run FolderScreenshots ./internal/app` (Folders, Ignore list) and
+`go test -tags shots -run Shots ./internal/app` (Devices).
 
 **Live pairing test** (two throwaway Syncthings on free loopback ports, no discovery or relays; each
-checked to be the instance of its own folder before anything is changed, never the PC's own Syncthing): `set PAIRTEST_SYNCTHING=<this fork's syncthing.exe>` then
-`go test -tags pairtest -run LivePairing -v .`. It pairs them through the Devices page's calls (add
-on one, accept the request on the other), syncs a file, edits, pauses, removes (files stay), ignores
-and un-ignores. Instances go to `..\.pairtest\<date-time>\`.
+checked to be the instance of its own folder before anything is changed, never the PC's own Syncthing):
+`set PAIRTEST_SYNCTHING=<this fork's syncthing.exe>` then
+`go test -tags pairtest -run LivePairing -v ./internal/app`. It pairs them through the Devices page's calls
+(add on one, accept the request on the other), syncs a file, edits, pauses, removes (files stay), ignores
+and un-ignores. Instances go to the repository root's `.pairtest\<date-time>\` (git-ignored).
 
 ## How it stays light
 
@@ -318,27 +334,33 @@ and un-ignores. Instances go to `..\.pairtest\<date-time>\`.
 
 ## Code
 
+`internal\syncthing\`:
+
+| File | What |
+|---|---|
+| `client.go` | Syncthing REST API and event stream (API key read from Syncthing's `config.xml`) |
+| `client_devices.go`, `client_folders.go` | Device, folder, share-request and ignore-list calls (edits are a PATCH of what changed) |
+| `deviceid.go` | Device ID check and formatting (Syncthing's check letters) |
+| `ignores.go` | Ignore patterns: parsing, plain-language descriptions, matching and presets (Syncthing's own rules and glob library) |
+| `diff.go` | Line diff (Myers) for the conflict comparison |
+
+`internal\app\`:
+
 | File | What |
 |---|---|
 | `main.go`, `app.go` | Start-up, single instance, tray menu, notifications, wiring |
 | `install_windows.go` | `install` / `uninstall`, the Settings > Apps entry |
-| `setup_ui.go`, `setup_main.go` | The setup program (`-tags setup`): its window, the embedded programs, `--silent` |
+| `setup_main.go`, `setup_ui.go` | The setup program: its command line, its window, installing from the embedded programs |
 | `shortcut_windows.go` | Start menu and desktop icons (.lnk through the shell's COM objects), the .ico |
 | `settings.go` | `settings.json`, the per-PC data folder |
 | `supervisor.go` | Runs `syncthing.exe` hidden, restarts it, stops it cleanly |
-| `client.go` | Syncthing REST API and event stream (API key read from Syncthing's `config.xml`) |
-| `state.go` | Folders, devices, conflicts and activity, kept current from events |
+| `state.go`, `state_devices.go` | Folders, devices, conflicts, activity and requests to connect, kept current from events |
 | `notify.go` | The shared notification budget and the "still there after a minute" check for errors |
 | `tray_windows.go`, `icons.go` | Win32 notification-area icon, menu, notifications; icons drawn in code |
 | `window_windows.go` | Title bar in the window's theme, and the window icon |
 | `theme_windows.go` | The `theme` setting, Windows' app mode (watched in the registry), applying a theme |
-| `shell_windows.go` | Open files, reveal in Explorer, start with Windows |
+| `shell_windows.go`, `picker_windows.go` | Open files, reveal in Explorer, start with Windows; the folder/file dialog (COM, no cgo) |
 | `procstats_windows.go` | Engine CPU, memory, priority class and disk priority |
-| `ui*.go` | The window: design kit (`ui_kit.go`, with the dark and light palettes), Overview, Folders, Devices, Conflicts, Activity, Settings |
-| `ui_devices*.go`, `client_devices.go`, `state_devices.go` | Devices page and its add/edit form, its REST calls, requests to connect |
-| `deviceid.go`, `qr.go` | Device ID check and formatting (Syncthing's check letters), the ID's QR code |
-| `ui_folders.go`, `ui_folder_form.go` | Folders page, share requests, the add/edit page and its tabs |
-| `ui_ignores.go`, `ui_ignores_view.go`, `ignores.go` | Ignore list editor; parsing, plain-language descriptions, matching and presets (Syncthing's own rules and glob library) |
-| `client_folders.go`, `folder_api.go` | Folder, share-request and ignore-list REST calls (edits are a PATCH of what changed) |
-| `picker_windows.go` | The Windows folder/file dialog (COM, no cgo) |
-| `diff.go` | Line diff (Myers) for the conflict comparison |
+| `ui*.go` | The window: design kit (`ui_kit.go`, dark and light palettes), Overview, Folders (+ add/edit form, ignore list), Devices (+ form), Conflicts, Activity, Settings |
+| `folder_api.go`, `qr.go` | Folder actions behind the pages; the device ID's QR code |
+| `demo*.go` | `--demo`: the made-up data for screenshots |
