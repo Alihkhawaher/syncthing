@@ -35,7 +35,7 @@ On a 300,000-file folder, SyncTrayzor used about one CPU core by itself:
 
 Up to date · syncing · scanning · paused · error · not running · with conflicts
 
-The tooltip says what is happening ("Syncing D:\Developments 42% · 1 of 1 devices connected"). The
+The tooltip says what is happening ("Syncing D:\Projects 42% · 1 of 1 devices connected"). The
 right-click menu has Open, Conflicts, Syncthing's web settings, Pause/Resume all, Rescan all, Restart
 Syncthing and Quit.
 
@@ -198,10 +198,10 @@ Without a window: `SyncthingTray-Setup-<version>.exe --silent [--to <folder>] [-
 **By hand, or from this repository:** everything lives in the project folder:
 
 ```
-D:\Developments\syncthing\
+<project folder>\
   bin\                 sttray.exe, syncthing.exe          (each PC its own; not synced, git-ignored)
-  local\OFFICE-PC\    this PC's settings.json, install-state.json
-  local\OFFICE-PC\        the other PC's                      (synced, so both are visible; git-ignored)
+  local\<this PC>\     this PC's settings.json, install-state.json
+  local\<other PC>\    the other PC's                      (synced, so both are visible; git-ignored)
   local\<PC>\logs\     sttray.log, syncthing.log, setup.log (not synced: they change constantly)
 ```
 

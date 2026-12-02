@@ -342,8 +342,8 @@ const (
 )
 
 // shortFolder is a folder's short name: its label, or, when the label is the
-// folder's path, the drive and the last element (D:\Developments,
-// D:\…\Clients).
+// folder's path, the drive and the last element (D:\Projects,
+// D:\…\Customers).
 func shortFolder(name string) string {
 	if !strings.ContainsAny(name, `:\/`) {
 		return name

@@ -62,16 +62,21 @@ Get-ChildItem $out | Remove-Item -Force
 Write-Host "Building syncthing.exe $Version ..."
 $env:CGO_ENABLED = '1'
 $env:VERSION = $Version
+# Neutral build stamp: without these, build.go records this PC's name and Windows user in the binary
+# (shown by `syncthing --version` and in usage reports).
+$env:BUILD_HOST = 'technlov'
+$env:BUILD_USER = 'build'
 Push-Location (Join-Path $root 'engine') # Syncthing's own tree; its build tool works from there
 try {
     Invoke-Checked 'syncthing build' { go run build.go -no-upgrade build syncthing } | Out-Null
     Move-Item -Force syncthing.exe (Join-Path $out 'syncthing.exe')
 } finally {
-    Remove-Item Env:VERSION
+    Remove-Item Env:VERSION, Env:BUILD_HOST, Env:BUILD_USER
     Pop-Location
 }
 $stver = (& (Join-Path $out 'syncthing.exe') --version) -join ' '
 if ($stver -notmatch [regex]::Escape($Version)) { throw "syncthing.exe reports '$stver', not $Version" }
+if ($stver -match [regex]::Escape($env:COMPUTERNAME)) { throw "syncthing.exe carries this PC's name: '$stver'" }
 
 Write-Host "Building sttray.exe $Version ..."
 $ldflags = "-H windowsgui -s -w -X github.com/Alihkhawaher/syncthing/tray/internal/app.version=$Version"
