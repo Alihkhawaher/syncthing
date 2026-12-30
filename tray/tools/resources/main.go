@@ -1,11 +1,13 @@
 // resources writes the icon and the file details (what Explorer shows under
 // Properties > Details) of the released programs as .syso files, which
-// "go build" then puts into sttray.exe and the setup program. The release
-// script runs it, in tray\:
+// "go build" then puts into sttray.exe, syncthing.exe and the setup program.
+// The release script runs it, in tray\:
 //
 //	go run ./tools/resources -version v2.2.0-win.1
 //
 // The files are git-ignored; a local build without them only lacks the icon.
+// syncthing.exe needs the details too: without them Windows' firewall question,
+// the first thing a new user sees, says "Publisher: Unknown".
 package main
 
 import (
@@ -38,8 +40,9 @@ func main() {
 	}
 	name, maker, copyright := app.ProductInfo()
 	for dir, about := range map[string][2]string{
-		"sttray": {name, "sttray.exe"},
-		"setup":  {name + " setup", "TechnlovSync-Setup.exe"},
+		"cmd/sttray":              {name, "sttray.exe"},
+		"cmd/setup":               {name + " setup", "TechnlovSync-Setup.exe"},
+		"../engine/cmd/syncthing": {name + " engine (Syncthing)", "syncthing.exe"},
 	} {
 		icon, err := winres.LoadICO(bytes.NewReader(ico))
 		if err != nil {
@@ -65,7 +68,7 @@ func main() {
 			}
 		}
 		rs.SetVersionInfo(vi)
-		p := filepath.Join("cmd", dir, "resource_windows_amd64.syso")
+		p := filepath.Join(filepath.FromSlash(dir), "resource_windows_amd64.syso")
 		f, err := os.Create(p)
 		if err != nil {
 			log.Fatal(err)

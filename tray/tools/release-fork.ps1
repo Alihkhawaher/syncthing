@@ -40,6 +40,12 @@ function Set-Signed {
     Invoke-Checked 'signature check' { python $signing verify @Files } | Write-Host
 }
 
+function Assert-Details { # the maker's name is in the file, so Windows' own questions show it
+    param([string] $File)
+    $maker = (Get-Item $File).VersionInfo.CompanyName
+    if ($maker -ne 'Technlov') { throw "$(Split-Path $File -Leaf): its file details name '$maker', not Technlov." }
+}
+
 # --- the changelog section is required ---
 $lines = Get-Content CHANGELOG.md -Encoding utf8
 $start = -1
@@ -72,6 +78,9 @@ $out = Join-Path $root "bin\release\$Version"
 New-Item -ItemType Directory -Force $out | Out-Null
 Get-ChildItem $out | Remove-Item -Force
 
+# The icon and the file details (git-ignored .syso files the builds below pick up).
+Invoke-Checked 'icon and file details' { go run -C tray ./tools/resources -version $Version } | Out-Null
+
 Write-Host "Building syncthing.exe $Version ..."
 $env:CGO_ENABLED = '1'
 # An older MinGW aims at Windows XP by default; SQLite needs functions of Windows 7 or later.
@@ -94,12 +103,12 @@ if ($stver -notmatch [regex]::Escape($Version)) { throw "syncthing.exe reports '
 if ($stver -match [regex]::Escape($env:COMPUTERNAME)) { throw "syncthing.exe carries this PC's name: '$stver'" }
 
 Write-Host "Building sttray.exe $Version ..."
-# The icon and the file details (git-ignored .syso files the builds below pick up).
-Invoke-Checked 'icon and file details' { go run -C tray ./tools/resources -version $Version } | Out-Null
 $ldflags = "-H windowsgui -s -w -X github.com/Alihkhawaher/syncthing/tray/internal/app.version=$Version"
 Invoke-Checked 'sttray build' {
     go build -C tray -trimpath -ldflags $ldflags -o (Join-Path $out 'sttray.exe') ./cmd/sttray
 } | Out-Null
+Assert-Details (Join-Path $out 'syncthing.exe')
+Assert-Details (Join-Path $out 'sttray.exe')
 Set-Signed (Join-Path $out 'syncthing.exe'), (Join-Path $out 'sttray.exe')
 
 Copy-Item LICENSE, CHANGELOG.md $out
@@ -144,6 +153,7 @@ try {
 } finally {
     [IO.File]::WriteAllBytes($payload, $placeholder)
 }
+Assert-Details $setup
 Set-Signed $setup
 
 $sums = Join-Path $out 'sha256sums.txt'
