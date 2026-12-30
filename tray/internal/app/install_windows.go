@@ -263,13 +263,15 @@ func runUninstall(project string, purge, quiet bool) {
 // bin\sttray.exe being removed.
 var pendingSelfDelete string
 
-// selfDeleteCmd deletes exe and then its folder if empty, two seconds after
+// selfDeleteCmd deletes exe, then its folder and the one above (the program's
+// folder), each only if empty (rmdir without /s), two seconds after
 // it starts (once this process has exited). The command line is given to
 // cmd.exe as is: Go would escape the quotes around the paths as \", which
 // cmd.exe does not understand.
 func selfDeleteCmd(exe string) *exec.Cmd {
 	cmd := hiddenCmd("cmd.exe")
-	cmd.SysProcAttr.CmdLine = fmt.Sprintf(`cmd.exe /D /C "ping -n 3 127.0.0.1 >nul & del /f /q "%s" & rmdir "%s""`, exe, filepath.Dir(exe))
+	cmd.SysProcAttr.CmdLine = fmt.Sprintf(`cmd.exe /D /C "ping -n 3 127.0.0.1 >nul & del /f /q "%s" & rmdir "%s" & rmdir "%s""`, exe, filepath.Dir(exe), filepath.Dir(filepath.Dir(exe)))
+	cmd.Dir = os.TempDir() // a folder that is somebody's current one stays
 	return cmd
 }
 
@@ -706,7 +708,7 @@ func uninstall(project string, purge bool) ([]string, error) {
 		if err := os.Remove(trayExe); err != nil && !errors.Is(err, os.ErrNotExist) {
 			failed = append(failed, "sttray.exe")
 		}
-		_ = os.Remove(bin) // only if empty
+		_ = os.Remove(bin) // only if empty; the folder itself below
 	}
 	if len(failed) > 0 {
 		out = append(out, "Warning: could not remove from "+bin+" (in use?): "+strings.Join(failed, ", "))
@@ -719,10 +721,12 @@ func uninstall(project string, purge bool) ([]string, error) {
 		if err := os.RemoveAll(dataDirFor(project)); err != nil {
 			return out, err
 		}
+		_ = os.Remove(filepath.Join(project, "local")) // only if empty: no other PC's
 		out = append(out, "Removed this PC's settings and logs (--purge).")
 	} else {
 		out = append(out, "Kept settings and logs in "+dataDirFor(project)+" (--purge removes them).")
 	}
+	_ = os.Remove(project) // only if empty
 	out = append(out, "Syncthing's own configuration and database were not touched.")
 	return out, nil
 }

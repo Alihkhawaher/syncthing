@@ -19,6 +19,7 @@ Upstream Syncthing's own changes are in its release notes: https://github.com/sy
   the moment Uninstall was clicked in Settings > Apps. The app's own settings and logs go only if ticked.
 - A folder with other files in it isn't used. A new install also makes a desktop icon, unless you untick it.
 - Fixed: `uninstall --purge` could not delete the logs, because its own log was open.
+- Uninstalling leaves no empty program folder behind.
 
 ## v2.2.0-win.1 (2026-12-30)
 

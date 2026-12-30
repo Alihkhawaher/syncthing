@@ -38,3 +38,24 @@ func TestSelfDeleteCmd(t *testing.T) {
 		t.Error("the empty folder is still there")
 	}
 }
+
+// The program's folder goes too, but only when nothing else is in it.
+func TestSelfDeleteCmdFolderAbove(t *testing.T) {
+	t.Parallel()
+	for _, other := range []bool{false, true} {
+		project := filepath.Join(t.TempDir(), "Technlov Sync")
+		os.MkdirAll(filepath.Join(project, "bin"), 0o755)
+		exe := filepath.Join(project, "bin", "sttray.exe")
+		os.WriteFile(exe, []byte("x"), 0o644)
+		if other {
+			os.WriteFile(filepath.Join(project, "letter.txt"), []byte("x"), 0o644)
+		}
+		_ = selfDeleteCmd(exe).Run() // "not empty" is an exit code
+		if fileExists(exe) {
+			t.Fatal("the file is still there")
+		}
+		if fileExists(project) != other || other && !fileExists(filepath.Join(project, "letter.txt")) {
+			t.Errorf("other files there: %v, folder there: %v", other, fileExists(project))
+		}
+	}
+}
