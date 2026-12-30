@@ -110,6 +110,35 @@ func TestTogglesChangedOnAnotherDevice(t *testing.T) {
 	}
 }
 
+// On and off again before the first save: the list names the shared file, so
+// it must be there, or Syncthing stops the folder.
+func TestTogglesOnAndOffStillWritesTheFile(t *testing.T) {
+	root := t.TempDir()
+	e := ignoreEditorFor(t, root, "*.log")
+	if need, _ := togglesToSave(root, e.current(), e.tg.dirty()); need {
+		t.Fatal("a list without toggles needs no shared file")
+	}
+	i := toggleIndex(t, "junk")
+	e.setToggle(i, true)
+	e.setToggle(i, false)
+	if !e.dirty() || !syncthing.UsesShared(e.lines) {
+		t.Fatalf("list is now %q", e.current())
+	}
+	need, over := togglesToSave(root, e.current(), e.tg.dirty())
+	if !need {
+		t.Fatal("the list names a file that would not be written")
+	}
+	if err := (liveFolders{}).SaveToggles(t.Context(), root, e.tg.loaded, e.tg.cur.Build(), over); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := readSharedIgnores(root); err != nil || !s.Exists {
+		t.Fatalf("not written: %+v %v", s, err)
+	}
+	if need, _ := togglesToSave(root, e.current(), false); need {
+		t.Error("written again though it is there")
+	}
+}
+
 // TestTogglesOnARealList reports what the toggles make of a list on this PC
 // (STTRAY_REAL_STIGNORE=<path of a .stignore>). It only reads.
 func TestTogglesOnARealList(t *testing.T) {

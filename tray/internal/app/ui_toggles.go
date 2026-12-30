@@ -90,6 +90,23 @@ func writeSharedIgnores(root string, loaded syncthing.SharedIgnores, text string
 	return nil
 }
 
+// togglesToSave tells whether the shared file must be written before a list
+// with these lines is saved: the toggles changed, or the list names the file
+// and it isn't there (switched on and off again before the first save), which
+// would make Syncthing stop the folder. A missing file is written without
+// asking (over): there is no choice of another device to lose.
+func togglesToSave(root string, lines []string, dirty bool) (need, over bool) {
+	if dirty {
+		return true, false
+	}
+	if !syncthing.UsesShared(syncthing.ParseIgnoreLines(lines)) {
+		return false, false
+	}
+	_, err := os.Stat(filepath.Join(root, syncthing.SharedIgnoreFile))
+	missing := errors.Is(err, os.ErrNotExist)
+	return missing, missing
+}
+
 func (t *ignoreToggles) reset(root string) {
 	s, err := readSharedIgnores(root)
 	t.readErr = ""
@@ -323,7 +340,7 @@ func (e *ignoreEditor) toggleCard(th *material.Theme, gtx C, i int, locked bool)
 		if t.impact != nil {
 			if c, ok := t.impact.Of(x); ok && c.Files > 0 {
 				if st.on {
-					status = "Skips " + countText(c) + " that syncs now. Nothing is deleted."
+					status = "Skips " + countText(c) + ". Nothing is deleted."
 				} else {
 					status = "Would skip " + countText(c) + "."
 				}

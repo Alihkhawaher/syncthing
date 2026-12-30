@@ -699,8 +699,8 @@ func (e *folderEditor) doSave(u *UI, snap Snapshot, force bool) {
 				// The toggles' file first: .stignore must never name a file
 				// that isn't there. Then .stignore, also when it is the same,
 				// so Syncthing reads both again and rescans.
-				if togDirty {
-					err = api.SaveToggles(ctx, orig.Path, togLoaded, togCur.Build(), force)
+				if need, over := togglesToSave(orig.Path, ignLines, togDirty); need {
+					err = api.SaveToggles(ctx, orig.Path, togLoaded, togCur.Build(), force || over)
 					if errors.Is(err, errTogglesChanged) {
 						err, conflict = nil, true
 						break
