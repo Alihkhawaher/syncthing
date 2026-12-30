@@ -195,23 +195,29 @@ shared notification budget, under the Devices notification switch.
 ## Install and uninstall
 
 **The easy way:** download `TechnlovSync-Setup-<version>.exe` from the
-[releases](https://github.com/Alihkhawaher/syncthing/releases) and run it. Choose the folder (default
-`%LOCALAPPDATA%\Programs\Technlov Sync`, or the folder of an existing install, which it updates in
-place and keeps its settings) and the icons, then Install. No admin rights needed. Uninstall from
-**Settings > Apps > Technlov Sync**. The setup file carries both programs, so it is the only download.
+[releases](https://github.com/Alihkhawaher/syncthing/releases) and run it. One page, in Arabic where Windows
+is, else in English: what this PC has (free space, a Syncthing that is set up already), the folder (default
+`%LOCALAPPDATA%\Programs\Technlov Sync`) and the shortcuts, then Install. No admin rights needed. The setup
+file carries both programs, so it is the only download.
+
+- **Update:** the same file finds the install, says which version is there and updates it in place. Your
+  folders, devices, settings, shortcuts and start-up stay. An older setup never replaces a newer version.
+- **A folder of its own:** a folder with other files in it isn't used.
+- **Uninstall** from **Settings > Apps > Technlov Sync**: a page shows what goes and what stays, and
+  nothing is removed before you click Uninstall. The app's settings and logs stay unless you tick them.
 
 ![Setup](docs/screenshots/setup.png)
 
 | Option | Default |
 |---|---|
 | Icon in the Start menu | on |
-| Icon on the desktop | off (on again if an earlier install made one) |
+| Icon on the desktop | on |
 | Start with Windows | on |
-| Start Technlov Sync when setup finishes | on |
 
 Without a window: `TechnlovSync-Setup-<version>.exe --silent [--to <folder>] [--desktop-icon]
-[--no-start-menu] [--no-autostart] [--no-start]` (exit code 1 on failure; the details are in
-`<folder>\local\<PC>\logs\setup.log`).
+[--no-desktop-icon] [--no-start-menu] [--no-autostart] [--no-start]`; an update keeps the choices the
+install has. Exit codes: 0 done; 1 failed (the details are in `<folder>\local\<PC>\logs\setup.log`);
+2 an unknown option; 4 a newer version is installed; 5 the folder can't be used or its drive is full.
 
 **By hand, or from this repository:** everything lives in the project folder:
 
@@ -229,11 +235,12 @@ writes only its own folder, so there is nothing to conflict. The Syncthing ignor
 
 From a [release](https://github.com/Alihkhawaher/syncthing/releases): extract the zip into the folder
 that should hold everything and run `sttray.exe install` there; to update, extract the new zip over it
-and install again. The window's sidebar shows the version (`v2.2.0-win.1`; `dev` for a local build).
+and install again. The window's sidebar shows the version (`v2.2.0-win.2`; `dev` for a local build).
 
 ```
 bin\sttray.exe install     # first time, or to update after a build
-bin\sttray.exe uninstall   # --purge also removes this PC's local\<PC> folder
+bin\sttray.exe uninstall   # opens the uninstall page; --silent does it at once,
+                           # --purge also removes this PC's local\<PC> folder
 ```
 
 `install` takes the same icon and start options as the setup's `--silent` (`--desktop-icon`,
@@ -281,7 +288,8 @@ sttray.exe                   start, or show the running one's window
 sttray.exe --show=conflicts  open on a page: overview, folders, devices, conflicts, activity, settings
 sttray.exe --dump            the running one writes all goroutine stacks to logs\sttray.log
 sttray.exe install           install into <project>\bin (see above)
-sttray.exe uninstall         remove it (--purge: also this PC's settings and logs)
+sttray.exe uninstall         the page that removes it (--silent: no page; --purge: also this PC's
+                             settings and logs)
 sttray.exe --demo            the window with made-up data: no Syncthing, no tray icon, nothing saved
                              (add --show=<page>, --theme=light|dark); used for the screenshots, safe
                              next to the real tray

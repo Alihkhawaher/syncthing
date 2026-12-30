@@ -7,6 +7,19 @@ file; a release can't be made without one (`release-fork.ps1` refuses).
 
 Upstream Syncthing's own changes are in its release notes: https://github.com/syncthing/syncthing/releases
 
+## v2.2.0-win.2 (2026-12-30)
+
+### Setup
+
+- One page like Technlov's other installers, in **Arabic or English** as Windows is. It looks at this PC
+  first (free space, a Syncthing that is set up already), and you can type the folder or choose it.
+- **An update** says which version is there and asks nothing: folders, devices, settings, shortcuts and
+  start-up stay. An older setup never replaces a newer version.
+- **Uninstall asks first.** It shows what goes and what stays, with sizes; before, the program was removed
+  the moment Uninstall was clicked in Settings > Apps. The app's own settings and logs go only if ticked.
+- A folder with other files in it isn't used. A new install also makes a desktop icon, unless you untick it.
+- Fixed: `uninstall --purge` could not delete the logs, because its own log was open.
+
 ## v2.2.0-win.1 (2026-12-30)
 
 ### A new name: Technlov Sync

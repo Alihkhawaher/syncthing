@@ -13,6 +13,7 @@ import (
 	"time"
 	"unsafe"
 
+	gioapp "gioui.org/app"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
@@ -64,6 +65,66 @@ type installOptions struct {
 	StartMenuIcon bool
 	Autostart     bool // start with Windows
 	StartNow      bool
+	Stage         func(installStage) // told how far it is; may be nil
+}
+
+// installStage is what install is doing, for the setup page.
+type installStage int
+
+const (
+	stageUnpack installStage = iota
+	stageClose
+	stageCopy
+	stageIcons
+	stageStart
+)
+
+func (o installOptions) at(s installStage) {
+	if o.Stage != nil {
+		o.Stage(s)
+	}
+}
+
+func isInstallFlag(a string) bool {
+	switch a {
+	case "--desktop-icon", "--no-desktop-icon", "--no-start-menu", "--no-autostart", "--no-start":
+		return true
+	}
+	return false
+}
+
+// setupLogFile is the open setup.log. An uninstall that deletes the settings
+// and logs closes it first: Windows doesn't delete an open file.
+var setupLogFile *os.File
+
+func openSetupLog(project string) (closeLog func()) {
+	logDir := filepath.Join(dataDirFor(project), "logs")
+	_ = os.MkdirAll(logDir, 0o755)
+	if f, err := os.OpenFile(filepath.Join(logDir, "setup.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644); err == nil {
+		setupLogFile = f
+		log.SetOutput(f)
+	}
+	return closeSetupLog
+}
+
+func closeSetupLog() {
+	if setupLogFile != nil {
+		log.SetOutput(io.Discard)
+		setupLogFile.Close()
+		setupLogFile = nil
+	}
+}
+
+func logSetup(format string, args ...any) { log.Printf(format, args...) }
+
+// loggedUninstall is uninstall with its report in setup.log.
+func loggedUninstall(project string, purge bool) ([]string, error) {
+	closeLog := openSetupLog(project)
+	defer closeLog()
+	logSetup("uninstall: project %s", project)
+	lines, err := uninstall(project, purge)
+	logSetup("uninstall: %s (err=%v)", strings.Join(lines, " | "), err)
+	return lines, err
 }
 
 // applyInstallFlags applies the command line's icon and start choices
@@ -85,12 +146,12 @@ func applyInstallFlags(opt *installOptions, args []string) {
 	}
 }
 
-// defaultInstallOptions: for a new install a Start menu icon, start with
-// Windows and start now; for an update of an existing install, the choices
+// defaultInstallOptions: for a new install both icons, start with Windows
+// and start now; for an update of an existing install, the choices
 // it has now (its icons, whether it starts with Windows), so an update never
 // turns back on what the user turned off.
 func defaultInstallOptions(project string) installOptions {
-	opt := installOptions{StartMenuIcon: true, Autostart: true, StartNow: true}
+	opt := installOptions{StartMenuIcon: true, DesktopIcon: true, Autostart: true, StartNow: true}
 	if !isInstallDir(project) {
 		return opt
 	}
@@ -131,7 +192,7 @@ func runSetup(args []string) bool {
 	if len(args) == 0 || (args[0] != "install" && args[0] != "uninstall") {
 		return false
 	}
-	project, syncthingSrc, purge := defaultProject(), "", false
+	project, syncthingSrc, purge, quiet := defaultProject(), "", false, false
 	for i := 1; i < len(args); i++ {
 		switch args[i] {
 		case "--to":
@@ -146,39 +207,56 @@ func runSetup(args []string) bool {
 			}
 		case "--purge":
 			purge = true
+		case "--silent", "--quiet":
+			quiet = true
 		}
+	}
+	if args[0] == "uninstall" {
+		runUninstall(project, purge, quiet) // doesn't return
 	}
 	opt := defaultInstallOptions(project)
 	applyInstallFlags(&opt, args[1:])
-	logDir := filepath.Join(dataDirFor(project), "logs")
-	_ = os.MkdirAll(logDir, 0o755)
-	if f, err := os.OpenFile(filepath.Join(logDir, "setup.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644); err == nil {
-		defer f.Close()
-		log.SetOutput(f)
-	}
-	log.Printf("%s: project %s", args[0], project)
-
-	var lines []string
-	var err error
-	if args[0] == "install" {
-		lines, err = install(project, syncthingSrc, opt)
-	} else {
-		lines, err = uninstall(project, purge)
-	}
-	title := appName + " " + args[0]
-	log.Printf("%s: %s (err=%v)", args[0], strings.Join(lines, " | "), err)
+	closeLog := openSetupLog(project)
+	defer closeLog()
+	logSetup("install: project %s", project)
+	lines, err := install(project, syncthingSrc, opt)
+	logSetup("install: %s (err=%v)", strings.Join(lines, " | "), err)
 	if err != nil {
 		lines = append(lines, "", "Failed: "+err.Error())
-		messageBox(title, strings.Join(lines, "\n"), true)
+		if !quiet {
+			messageBox(appName+" install", strings.Join(lines, "\n"), true)
+		}
 		os.Exit(1)
 	}
-	messageBox(title, strings.Join(lines, "\n"), false)
-	if pendingSelfDelete != "" {
-		// Only now, after the window is closed: this process exits right
-		// after, so the short delay lets the file be deleted.
-		_ = selfDeleteCmd(pendingSelfDelete).Start()
+	if !quiet {
+		messageBox(appName+" install", strings.Join(lines, "\n"), false)
 	}
 	return true
+}
+
+// runUninstall shows the uninstall page, or with quiet uninstalls at once
+// (exit code 1 on failure).
+func runUninstall(project string, purge, quiet bool) {
+	end := func(code int) {
+		if pendingSelfDelete != "" {
+			// Only now, after the window is closed: this process exits right
+			// after, so the short delay lets the file be deleted.
+			_ = selfDeleteCmd(pendingSelfDelete).Start()
+		}
+		os.Exit(code)
+	}
+	if quiet {
+		if _, err := loggedUninstall(project, purge); err != nil {
+			end(1)
+		}
+		end(0)
+	}
+	u := newRemoveUI(windowsLang(), project, purge)
+	go func() {
+		u.run()
+		end(0)
+	}()
+	gioapp.Main()
 }
 
 // pendingSelfDelete is set by uninstall when the running program is the
@@ -304,6 +382,7 @@ func install(project, syncthingSrc string, opt installOptions) (out []string, er
 	if err := os.MkdirAll(filepath.Join(local, "logs"), 0o755); err != nil {
 		return out, err
 	}
+	opt.at(stageClose)
 	if found, err := quitRunningTray(); err != nil {
 		return out, err
 	} else if found {
@@ -353,6 +432,7 @@ func install(project, syncthingSrc string, opt installOptions) (out []string, er
 	}
 
 	// Programs.
+	opt.at(stageCopy)
 	self, err := os.Executable()
 	if err != nil {
 		return out, err
@@ -387,6 +467,7 @@ func install(project, syncthingSrc string, opt installOptions) (out []string, er
 	out = append(out, "Programs in "+bin)
 
 	// Settings.
+	opt.at(stageIcons)
 	sp := filepath.Join(local, "settings.json")
 	if _, err := os.Stat(sp); errors.Is(err, os.ErrNotExist) {
 		bs, _ := json.MarshalIndent(defaultSettings(), "", "  ")
@@ -456,6 +537,7 @@ func install(project, syncthingSrc string, opt installOptions) (out []string, er
 	if opt.Autostart {
 		out = append(out, "Starts with Windows (Run key \""+autostartName+"\").")
 	}
+	opt.at(stageStart)
 	if opt.StartNow {
 		if err := launchDetached(trayDst); err != nil {
 			return out, fmt.Errorf("start: %w", err)
@@ -503,14 +585,15 @@ func registerUninstall(project, bin, trayDst, icon string) error {
 		}
 	}
 	for name, v := range map[string]string{
-		"DisplayName":     appName,
-		"DisplayVersion":  version,
-		"Publisher":       appMaker,
-		"DisplayIcon":     icon,
-		"InstallLocation": project,
-		"UninstallString": `"` + trayDst + `" uninstall`,
-		"URLInfoAbout":    appSite,
-		"InstallDate":     time.Now().Format("20060102"),
+		"DisplayName":          appName,
+		"DisplayVersion":       version,
+		"Publisher":            appMaker,
+		"DisplayIcon":          icon,
+		"InstallLocation":      project,
+		"UninstallString":      `"` + trayDst + `" uninstall`,
+		"QuietUninstallString": `"` + trayDst + `" uninstall --silent`,
+		"URLInfoAbout":         appSite,
+		"InstallDate":          time.Now().Format("20060102"),
 	} {
 		if err := k.SetStringValue(name, v); err != nil {
 			return err
@@ -626,12 +709,13 @@ func uninstall(project string, purge bool) ([]string, error) {
 		_ = os.Remove(bin) // only if empty
 	}
 	if len(failed) > 0 {
-		out = append(out, "Could not remove from "+bin+" (in use?): "+strings.Join(failed, ", "))
+		out = append(out, "Warning: could not remove from "+bin+" (in use?): "+strings.Join(failed, ", "))
 	} else {
 		out = append(out, "Removed the programs from "+bin)
 	}
 
 	if purge {
+		closeSetupLog() // it is in there
 		if err := os.RemoveAll(dataDirFor(project)); err != nil {
 			return out, err
 		}

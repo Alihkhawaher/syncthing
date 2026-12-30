@@ -92,48 +92,181 @@ func TestApplyInstallFlags(t *testing.T) {
 	}
 }
 
-// The setup window drawn off-screen for the README (made-up folder):
+// The setup and uninstall pages drawn off-screen (made-up folders):
 //
 //	set STTRAY_SHOTS_OUT=%CD%\docs\screenshots          (in tray\: a full path)
 //	go test -run SetupScreenshot ./internal/app
+//
+// setup.png is the README's; STTRAY_SHOTS_ALL=1 draws every state too, in
+// both languages.
 func TestSetupScreenshot(t *testing.T) {
 	out := os.Getenv("STTRAY_SHOTS_OUT")
 	if out == "" {
 		t.Skip("STTRAY_SHOTS_OUT not set")
 	}
+	was := version
+	version = "v2.2.0-win.2"
+	defer func() { version = was; applyPalette(darkPalette) }()
+	const dir = `C:\Users\Sam\AppData\Local\Programs\Technlov Sync` // this repository is public: made-up names only
+	fresh := setupFacts{Dir: dir, Free: 312 << 30, Need: 52 << 20}
+	there := fresh
+	there.There, there.Version, there.Syncthing = true, "v2.2.0-win.1", true
+	newer := there
+	newer.Version = "v2.3.0-win.1"
+	foreign := fresh
+	foreign.Folder, foreign.SyncTrayzor = folderForeign, true
+	setup := func(l setupLang, f setupFacts, change func(*setupUI)) func(gtx layout.Context) {
+		u := newSetupUI(l, nil, dir, f.There)
+		u.shown, u.asked = dir, dir
+		u.setFacts(f)
+		if change != nil {
+			change(u)
+		}
+		return func(gtx layout.Context) { setThemePalette(u.th); u.layout(gtx, nil) }
+	}
+	remove := func(l setupLang, step removeStep) func(gtx layout.Context) {
+		u := newRemoveUI(l, dir, false)
+		u.local, u.home = dir+`\local\SAM-PC`, `C:\Users\Sam\AppData\Local\Syncthing`
+		u.binSize, u.localSize, u.homeSize, u.step = 52<<20, 310<<10, 86<<20, step
+		return func(gtx layout.Context) { setThemePalette(u.th); u.layout(gtx, nil) }
+	}
+	type shot struct {
+		file  string
+		light bool
+		draw  func(gtx layout.Context)
+	}
+	shots := []shot{{"setup.png", false, setup(langEnglish, fresh, nil)}}
+	if os.Getenv("STTRAY_SHOTS_ALL") != "" {
+		for l, name := range map[setupLang]string{langEnglish: "en", langArabic: "ar"} {
+			shots = append(shots,
+				shot{"new-" + name + ".png", true, setup(l, fresh, nil)},
+				shot{"update-" + name + ".png", true, setup(l, there, nil)},
+				shot{"newer-" + name + ".png", false, setup(l, newer, nil)},
+				shot{"foreign-" + name + ".png", true, setup(l, foreign, nil)},
+				shot{"running-" + name + ".png", true, setup(l, fresh, func(u *setupUI) { u.step, u.stage = setupRunning, stageCopy })},
+				shot{"done-" + name + ".png", true, setup(l, fresh, func(u *setupUI) { u.step = setupDone })},
+				shot{"remove-" + name + ".png", true, remove(l, removeAsk)},
+				shot{"removed-" + name + ".png", true, remove(l, removeDone)})
+		}
+	}
 	const scale = 1.25
-	size := image.Pt(int(640*scale), int(600*scale))
+	size := image.Pt(int(640*scale), int(500*scale))
 	w, err := headless.NewWindow(size.X, size.Y)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer w.Release()
-	applyPalette(darkPalette)
-	u := newSetupUI(nil, `C:\Users\Sam\AppData\Local\Programs\Technlov Sync`, false)
-	u.pcName = "SAM-PC" // this repository is public: never the real PC's name
-	setThemePalette(u.th)
-	var ops op.Ops
-	var router input.Router // without an input source every widget is drawn disabled
-	for i := 0; i < 3; i++ {
-		ops.Reset()
-		gtx := layout.Context{Ops: &ops, Now: time.Now(), Source: router.Source(),
-			Metric: unit.Metric{PxPerDp: scale, PxPerSp: scale}, Constraints: layout.Exact(size)}
-		u.layout(gtx, nil)
-		if err := w.Frame(&ops); err != nil {
+	for _, sh := range shots {
+		applyPalette(darkPalette)
+		if sh.light {
+			applyPalette(lightPalette)
+		}
+		var ops op.Ops
+		var router input.Router // without an input source every widget is drawn disabled
+		for i := 0; i < 3; i++ {
+			ops.Reset()
+			sh.draw(layout.Context{Ops: &ops, Now: time.Now(), Source: router.Source(),
+				Metric: unit.Metric{PxPerDp: scale, PxPerSp: scale}, Constraints: layout.Exact(size)})
+			if err := w.Frame(&ops); err != nil {
+				t.Fatal(err)
+			}
+		}
+		img := image.NewRGBA(image.Rectangle{Max: size})
+		if err := w.Screenshot(img); err != nil {
+			t.Fatal(err)
+		}
+		var b bytes.Buffer
+		if err := png.Encode(&b, img); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(out, sh.file), b.Bytes(), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	img := image.NewRGBA(image.Rectangle{Max: size})
-	if err := w.Screenshot(img); err != nil {
-		t.Fatal(err)
+}
+
+func TestVersionLess(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{
+		{"v2.2.0-win.1", "v2.2.0-win.2", true},
+		{"v2.2.0-win.2", "v2.2.0-win.1", false},
+		{"v2.2.0-win.2", "v2.2.0-win.10", true}, // numbers, not letters
+		{"v2.1.7-win.5", "v2.2.0-win.1", true},
+		{"v2.2.0-win.1", "v2.2.0-win.1", false},
+		{"dev", "v2.2.0-win.1", false},
+		{"v2.2.0-win.1", "", false},
+	} {
+		if got := versionLess(c.a, c.b); got != c.want {
+			t.Errorf("%s < %s: %v", c.a, c.b, got)
+		}
 	}
-	f, err := os.Create(filepath.Join(out, "setup.png"))
-	if err != nil {
-		t.Fatal(err)
+}
+
+func TestSetupFolderAndRoom(t *testing.T) {
+	root := t.TempDir()
+	other := filepath.Join(root, "other")
+	left := filepath.Join(root, "left") // what an uninstall leaves
+	inst := filepath.Join(root, "inst")
+	os.MkdirAll(other, 0o755)
+	os.WriteFile(filepath.Join(other, "letter.txt"), nil, 0o644)
+	os.MkdirAll(dataDirFor(left), 0o755)
+	os.MkdirAll(filepath.Join(inst, "bin"), 0o755)
+	os.WriteFile(filepath.Join(inst, "bin", "sttray.exe"), nil, 0o644)
+	os.WriteFile(filepath.Join(inst, "README.md"), nil, 0o644)
+	for dir, want := range map[string]folderFault{
+		filepath.Join(root, "new", "deep"): folderFine,
+		left:                               folderFine,
+		inst:                               folderFine,
+		other:                              folderForeign,
+		filepath.Join(other, "letter.txt"): folderNoPath,
+		`Apps\Sync`:                        folderNoPath,
+		"":                                 folderNoPath,
+	} {
+		if got := checkSetupFolder(dir); got != want {
+			t.Errorf("%q: %v, want %v", dir, got, want)
+		}
 	}
-	defer f.Close()
-	if err := png.Encode(f, img); err != nil {
-		t.Fatal(err)
+	if freeSpace(filepath.Join(root, "new", "deep")) <= 0 {
+		t.Error("the free space of a folder that isn't there yet is its drive's")
+	}
+	f := setupFacts{Free: 100, Need: 60}
+	if f.mayInstall() {
+		t.Error("old and new programs don't fit together")
+	}
+	f.Free = 120
+	if !f.mayInstall() {
+		t.Error("they fit")
+	}
+	f.Free = -1
+	if !f.mayInstall() {
+		t.Error("an unknown free space doesn't stop the install")
+	}
+}
+
+// A newer install is never replaced, and nothing is written into a folder
+// with other things in it.
+func TestSilentSetupRefuses(t *testing.T) {
+	other := t.TempDir()
+	os.WriteFile(filepath.Join(other, "letter.txt"), nil, 0o644)
+	if code := silentSetup(nil, other, nil); code != 5 {
+		t.Errorf("exit code %d", code)
+	}
+	if es, _ := os.ReadDir(other); len(es) != 1 {
+		t.Error("something was written")
+	}
+	was := version
+	version = "v2.2.0-win.1"
+	defer func() { version = was }()
+	if f := (setupFacts{There: true, Version: "v2.2.0-win.2", Free: -1}); f.mayInstall() || !f.newerThere() {
+		t.Error("an older setup must not replace a newer install")
+	}
+}
+
+func TestIsInstallFlag(t *testing.T) {
+	if !isInstallFlag("--no-start") || isInstallFlag("--nostart") || isInstallFlag("--to") {
+		t.Error("the options of a silent setup")
 	}
 }
 
@@ -199,7 +332,7 @@ func utf16le(s string) []byte {
 // menu icon"); an install from before icons existed gets the Start menu icon.
 func TestDefaultInstallOptionsRemembers(t *testing.T) {
 	dir := t.TempDir()
-	if o := defaultInstallOptions(dir); !o.StartMenuIcon || o.DesktopIcon || !o.Autostart || !o.StartNow {
+	if o := defaultInstallOptions(dir); !o.StartMenuIcon || !o.DesktopIcon || !o.Autostart || !o.StartNow {
 		t.Errorf("new install: %+v", o)
 	}
 	os.MkdirAll(filepath.Join(dir, "bin"), 0o755)
