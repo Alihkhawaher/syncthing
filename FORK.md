@@ -1,13 +1,13 @@
 # This fork
 
-Syncthing v2.1.7 with Windows changes and a native tray app, on `main`. Everything else is upstream.
+Syncthing v2.2.0 with Windows changes and a native tray app, on `main`. Everything else is upstream.
 
 ## Layout
 
 ```
 engine/      Syncthing itself: upstream's repository exactly as upstream lays it out (its own go.mod,
              build tool, README, licence, CI files), with the fork's engine changes listed below
-tray/        Syncthing Tray, the setup program and the release script (its own Go module)
+tray/        Technlov Sync (the tray app), the setup program and the release script (its own Go module)
 README.md    the fork's front page          CHANGELOG.md   what changed in each release
 FORK.md      this file                      LICENSE        MPL-2.0, as upstream (engine/LICENSE)
 ```
@@ -16,7 +16,7 @@ Each PC's installed programs (`bin\`), settings and logs (`local\`) sit next to 
 
 ## Taking a later Syncthing release
 
-`main` starts from the v2.1.7 release, not from upstream's development branch. Upstream's tree lives in
+`main` follows the v2.2.0 release, not from upstream's development branch. Upstream's tree lives in
 `engine/`, so a release is merged with git's subtree option, which maps upstream's paths into it:
 
 ```
@@ -29,7 +29,7 @@ Then rebuild (`cd engine` and `go run build.go -no-upgrade build syncthing`) and
 1. NTFS change journal: no full folder walk at start-up, no watcher overflows.
 2. Low I/O and memory priority, not just low CPU priority.
 3. A conflicts API: list, compare and resolve conflict copies straight from the index.
-4. **Syncthing Tray** (`tray/`): a light native tray app replacing SyncTrayzor. See
+4. **Technlov Sync** (`tray/`; "Syncthing Tray" up to v2.1.7-win.5): a light native tray app replacing SyncTrayzor. See
    [tray/README.md](tray/README.md).
 5. Remote device completion kept as running totals, instead of recounting the whole folder after every
    change.
@@ -97,7 +97,7 @@ silently deletes files it can't hold, e.g. ones larger than the bin; Fable revie
 Code: `engine/lib/api/api_conflicts.go`, `engine/lib/osutil/movenoreplace_windows.go`, `engine/lib/model/model_conflicts.go`,
 `engine/internal/db/sqlite/folderdb_local.go` (`AllLocalConflictFiles`).
 
-## 4. Syncthing Tray
+## 4. Technlov Sync, the tray app
 
 A native Windows tray app in Go (Gio, no embedded browser), in `tray/` with its own module. It runs
 Syncthing, shows its state in the notification area, notifies about conflicts and errors, and resolves
@@ -186,9 +186,11 @@ The engine needs Go 1.26+ and a MinGW gcc (CGO for SQLite). In `engine\`:
 
 ```
 set CGO_ENABLED=1
+set CGO_CFLAGS=-O2 -g -D_WIN32_WINNT=0x0601
 go run build.go -no-upgrade build syncthing
 ```
 
+`CGO_CFLAGS` is for an older MinGW, which aims at Windows XP and then can't compile SQLite.
 `-no-upgrade` stops the binary replacing itself with an upstream release. The result is
 `engine\syncthing.exe`.
 
@@ -207,14 +209,15 @@ It starts Syncthing with `STUSNJOURNAL=1` and a two-core cap by default. See
 
 ## Releases
 
-Versions are `v<Syncthing release>-win.<n>` (e.g. `v2.1.7-win.1`), published on
+Versions are `v<Syncthing release>-win.<n>` (e.g. `v2.2.0-win.1`), published on
 [GitHub Releases](https://github.com/Alihkhawaher/syncthing/releases) as the setup program
-(`SyncthingTray-Setup-<version>.exe`, both programs inside) and a zip with `syncthing.exe`, `sttray.exe`
+(`TechnlovSync-Setup-<version>.exe`, both programs inside) and a zip with `syncthing.exe`, `sttray.exe`
 and the changelog. Each release's notes are its section of [CHANGELOG.md](CHANGELOG.md).
 
 To make one: add `## <version> (<date>)` with what changed to `CHANGELOG.md`, commit and push to `main`,
-then run `pwsh -File tray\tools\release-fork.ps1 -Version <version>` (`-DryRun` builds and shows the notes without
-publishing). It refuses without a changelog section, with uncommitted changes, or if `main` differs from
+then run `pwsh -File tray\tools\release-fork.ps1 -Version <version>` (`-DryRun` builds, signs and shows the notes without
+publishing, from any branch). It signs both programs and the setup with Technlov's certificate
+(`Tools\signing`). It refuses without a changelog section, with uncommitted changes, or if `main` differs from
 GitHub; it builds both programs stamped with the version (into `bin\release\<version>\`), tags `main`
 and publishes the release with checksums.
 

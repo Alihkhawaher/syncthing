@@ -7,6 +7,33 @@ file; a release can't be made without one (`release-fork.ps1` refuses).
 
 Upstream Syncthing's own changes are in its release notes: https://github.com/syncthing/syncthing/releases
 
+## v2.2.0-win.1 (2026-12-30)
+
+### A new name: Technlov Sync
+
+- Syncthing Tray is now **Technlov Sync**, with its own icon and file details, and an About card in
+  Settings that says what it is built on. Setup updates an existing Syncthing Tray in place: same folder,
+  settings, folders and device ID; icons made under the old name are replaced.
+- **Signed** with Technlov's certificate: the setup and both programs. Windows doesn't know that
+  certificate, so SmartScreen may still ask once. How to check a file: https://technlov.com/verify
+
+### Ignore list
+
+- **Toggles.** Each folder's ignore list now opens on a page of switches: Git temporary files, packages
+  and caches, Windows and Office junk, Claude worktrees, build output. Each shows how many files, and how
+  much, it skips; Details has a tick per pattern. What your own lines already cover is shown as such, and
+  your own lines are never changed.
+- **Live databases** are listed with a tick each. A database a program keeps open changes while it is
+  copied, so it fails and retries all day.
+- **One choice for all devices.** What is on is kept in `.stignore-shared`, which syncs. On another device
+  the page offers "Use them here too"; nothing is switched there before that.
+- Fixed: "Test a path" treated upper and lower case as different, but Syncthing on Windows doesn't.
+
+### Syncthing
+
+- Built on Syncthing 2.2.0: https://github.com/syncthing/syncthing/releases/tag/v2.2.0
+- New for the toggles: `POST /rest/db/ignores/impact` counts what patterns match in a folder's index.
+
 ## v2.1.7-win.5 (2026-12-01)
 
 ### Repository

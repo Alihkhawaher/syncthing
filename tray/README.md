@@ -1,6 +1,7 @@
-# Syncthing Tray
+# Technlov Sync
 
-A light, native Windows tray app for Syncthing, built into this fork. It replaces
+A light, native Windows tray app for Syncthing, built into this fork (called Syncthing Tray up to
+v2.1.7-win.5). It replaces
 [SyncTrayzor](https://github.com/canton7/SyncTrayzor): it runs Syncthing, shows its state in the
 notification area, tells you about conflicts and errors, and lets you compare and resolve conflicts in
 one place.
@@ -19,7 +20,7 @@ bottom of the sidebar.
 
 On a 300,000-file folder, SyncTrayzor used about one CPU core by itself:
 
-| | SyncTrayzor | Syncthing Tray |
+| | SyncTrayzor | Technlov Sync |
 |---|---|---|
 | UI | Chromium (CefSharp) hosting the web page | Native window, drawn only while open and only when something changes |
 | Syncthing's output | Reads and parses every log line | Syncthing writes and rotates its own log file; the tray never reads it |
@@ -78,7 +79,24 @@ Pause/Resume, Ignore list and Edit on each.
   device next connects) and Ignore (it doesn't ask again). The count shows on the Folders item in the
   sidebar. A folder you already sync is simply shared with the device too.
 
-**Ignore list.** Per folder (the Ignore list button, or Edit > Ignore list). Each line of `.stignore`
+**Ignore list, as switches.** Per folder (the Ignore list button, or Edit > Ignore list). A switch for each
+kind of thing people don't want synced: Git's temporary files (branches, commits and staged changes keep
+syncing), downloaded packages and caches, Windows and Office junk, Claude Code's worktrees and build output.
+Each shows how many files and how much it skips, counted by Syncthing from the folder's index, and
+*Details* has a tick per pattern. Files stay where they are; nothing is deleted.
+
+![Ignore list toggles](docs/screenshots/toggles.png)
+
+- What is on is kept in `.stignore-shared` in the folder, pulled in by one `#include` line at the end of
+  `.stignore`. That file syncs (`.stignore` never does), so another device shows the same choice and uses it
+  after a click on *Use them here too*. Your own lines are never changed, and come first.
+- A switch whose patterns your own lines already cover is shown on and locked, and says so.
+- **Live databases**: SQLite databases that a program has open are listed, the recently changed ones first,
+  each with a tick. A ticked database has no copy on the other devices any more: back it up another way.
+- When another device changes the switches, this one rescans the folder with the new choice by itself.
+- With an ordinary Syncthing instead of this fork's, the switches work without the counts and the databases.
+
+**Ignore list, line by line** (the List view). Each line of `.stignore`
 is a row with what it does in plain words ("Anything ending in “.tmp”, anywhere", "Everything under
 “/build”") and the pattern itself, with its flags as switches: *Exception* (`!`: keep syncing it; you are
 told that exceptions make Syncthing look inside ignored folders), *Any case* (`(?i)`) and *May delete*
@@ -176,11 +194,11 @@ shared notification budget, under the Devices notification switch.
 
 ## Install and uninstall
 
-**The easy way:** download `SyncthingTray-Setup-<version>.exe` from the
+**The easy way:** download `TechnlovSync-Setup-<version>.exe` from the
 [releases](https://github.com/Alihkhawaher/syncthing/releases) and run it. Choose the folder (default
-`%LOCALAPPDATA%\Programs\Syncthing Tray`, or the folder of an existing install, which it updates in
+`%LOCALAPPDATA%\Programs\Technlov Sync`, or the folder of an existing install, which it updates in
 place and keeps its settings) and the icons, then Install. No admin rights needed. Uninstall from
-**Settings > Apps > Syncthing Tray**. The setup file carries both programs, so it is the only download.
+**Settings > Apps > Technlov Sync**. The setup file carries both programs, so it is the only download.
 
 ![Setup](docs/screenshots/setup.png)
 
@@ -189,9 +207,9 @@ place and keeps its settings) and the icons, then Install. No admin rights neede
 | Icon in the Start menu | on |
 | Icon on the desktop | off (on again if an earlier install made one) |
 | Start with Windows | on |
-| Start Syncthing Tray when setup finishes | on |
+| Start Technlov Sync when setup finishes | on |
 
-Without a window: `SyncthingTray-Setup-<version>.exe --silent [--to <folder>] [--desktop-icon]
+Without a window: `TechnlovSync-Setup-<version>.exe --silent [--to <folder>] [--desktop-icon]
 [--no-start-menu] [--no-autostart] [--no-start]` (exit code 1 on failure; the details are in
 `<folder>\local\<PC>\logs\setup.log`).
 
@@ -211,7 +229,7 @@ writes only its own folder, so there is nothing to conflict. The Syncthing ignor
 
 From a [release](https://github.com/Alihkhawaher/syncthing/releases): extract the zip into the folder
 that should hold everything and run `sttray.exe install` there; to update, extract the new zip over it
-and install again. The window's sidebar shows the version (`Tray v2.1.7-win.1`; `dev` for a local build).
+and install again. The window's sidebar shows the version (`v2.2.0-win.1`; `dev` for a local build).
 
 ```
 bin\sttray.exe install     # first time, or to update after a build
@@ -221,11 +239,11 @@ bin\sttray.exe uninstall   # --purge also removes this PC's local\<PC> folder
 `install` takes the same icon and start options as the setup's `--silent` (`--desktop-icon`,
 `--no-desktop-icon`, `--no-start-menu`, `--no-autostart`, `--no-start`).
 
-**install** (the setup does exactly this) quits a running Syncthing Tray, closes SyncTrayzor and stops
+**install** (the setup does exactly this) quits a running Technlov Sync, closes SyncTrayzor and stops
 it starting at sign-in (remembered, so uninstall can put it back), copies `sttray.exe` and the fork's
 `syncthing.exe` into `bin\` (a running copy is renamed out of the way), writes default settings if there
 are none, writes `bin\sttray.ico` and the chosen icons (Start menu, desktop), lists it in Settings > Apps
-(per user, with Uninstall), adds Syncthing Tray to your start-up list (the per-user Run key, no admin
+(per user, with Uninstall), adds Technlov Sync to your start-up list (the per-user Run key, no admin
 rights) and starts it. A window lists what it did; the details go to `local\<PC>\logs\setup.log`.
 
 **uninstall** (Settings > Apps runs it) quits the tray (which stops its Syncthing cleanly), removes it
@@ -277,7 +295,7 @@ sttray.exe --demo            the window with made-up data: no Syncthing, no tray
 ```
 tray\
   cmd\sttray\          sttray.exe: just calls the app
-  cmd\setup\           SyncthingTray-Setup-<version>.exe: the app's setup, with both programs embedded
+  cmd\setup\           TechnlovSync-Setup-<version>.exe: the app's setup, with both programs embedded
   internal\app\        the app: window, pages, state, settings, install, Windows integration
   internal\syncthing\  talking to Syncthing: REST client, device IDs, ignore patterns, diff
   docs\screenshots\    the README's pictures (made-up data only)
@@ -312,7 +330,7 @@ and `-Class` to match), or the capture can be of the other window. The icon shee
 When no window can be captured (the PC is locked, or over a remote session), pages can be drawn
 off-screen with Gio's headless renderer (no title bar): `set STTRAY_SHOTS_OUT=%CD%\docs\screenshots`, then
 `go test -run FolderScreenshots ./internal/app` (Folders, Ignore list) and
-`go test -tags shots -run Shots ./internal/app` (Devices).
+`go test -tags shots -run Shots ./internal/app` (every other page).
 
 **Live pairing test** (two throwaway Syncthings on free loopback ports, no discovery or relays; each
 checked to be the instance of its own folder before anything is changed, never the PC's own Syncthing):

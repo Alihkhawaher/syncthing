@@ -1,10 +1,10 @@
-# Captures the Syncthing Tray window (title "Syncthing") to a PNG, for the README screenshots.
+# Captures the Technlov Sync window to a PNG, for the README screenshots.
 # Uses PrintWindow with PW_RENDERFULLCONTENT so the GPU-drawn content is included even if another
 # window covers it.
 #   pwsh -File tools\screenshot.ps1 -Out docs\screenshots\overview.png
 param(
     [Parameter(Mandatory)] [string] $Out,
-    [string] $Title = 'Syncthing',
+    [string] $Title = 'Technlov Sync',
     # Gio names the window class after the executable; a demo copy run as sttray-demo.exe
     # is told apart from the real tray's window this way.
     [string] $Class = 'sttray.exe'

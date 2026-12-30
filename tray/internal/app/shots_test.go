@@ -8,7 +8,7 @@ package app
 //	set STTRAY_SHOTS_OUT=%CD%\docs\screenshots          (in tray\: a full path)
 //	go test -tags shots -run Shots -v ./internal/app
 //
-// Writes devices.png and add-device.png (made-up demo data only), at the
+// Writes every page but Folders and setup (made-up demo data only), at the
 // window's default size and 125% scale, without the title bar.
 
 import (
@@ -33,17 +33,29 @@ func TestShots(t *testing.T) {
 	}
 	const scale = 1.25
 	size := image.Pt(int(1160*scale), int(740*scale))
-	shots := []struct{ file, dialog string }{
-		{"devices.png", ""},
-		{"add-device.png", "add-device"},
+	shots := []struct {
+		file   string
+		page   page
+		theme  string
+		dialog string
+	}{
+		{"overview.png", pageOverview, themeDark, ""},
+		{"overview-light.png", pageOverview, themeLight, ""},
+		{"conflicts.png", pageConflicts, themeDark, ""},
+		{"activity.png", pageActivity, themeDark, ""},
+		{"settings.png", pageSettings, themeDark, ""},
+		{"devices.png", pageDevices, themeDark, ""},
+		{"add-device.png", pageDevices, themeDark, "add-device"},
 	}
 	for _, sh := range shots {
-		a := newTrayApp(defaultSettings())
+		s := defaultSettings()
+		s.Theme = sh.theme
+		a := newTrayApp(s)
 		a.demo = true
 		a.gate = newNotifyGate()
 		a.st.loadDemo()
 		u := a.ui
-		u.page = pageDevices
+		u.page = sh.page
 		u.dv.demoDlg = sh.dialog
 
 		w, err := headless.NewWindow(size.X, size.Y)
