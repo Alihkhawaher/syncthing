@@ -56,8 +56,8 @@ func styleNativeWindow(hwnd uintptr) {
 	colorref := titleBarCaption.Load()
 	pDwmSetWindowAttribute.Call(hwnd, dwmwaCaptionColor, uintptr(unsafe.Pointer(&colorref)), 4)
 	windowIconsOnce.Do(func() {
-		windowIcons.small = makeHIcon(trayIcon(32, OverallIdle, false))
-		windowIcons.big = makeHIcon(trayIcon(64, OverallIdle, false))
+		windowIcons.small = makeHIcon(appIcon(32))
+		windowIcons.big = makeHIcon(appIcon(64))
 	})
 	pPostMessageW.Call(hwnd, wmSetIcon, 0, windowIcons.small) // ICON_SMALL
 	pPostMessageW.Call(hwnd, wmSetIcon, 1, windowIcons.big)   // ICON_BIG

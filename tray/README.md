@@ -242,7 +242,7 @@ bin\sttray.exe uninstall   # --purge also removes this PC's local\<PC> folder
 **install** (the setup does exactly this) quits a running Technlov Sync, closes SyncTrayzor and stops
 it starting at sign-in (remembered, so uninstall can put it back), copies `sttray.exe` and the fork's
 `syncthing.exe` into `bin\` (a running copy is renamed out of the way), writes default settings if there
-are none, writes `bin\sttray.ico` and the chosen icons (Start menu, desktop), lists it in Settings > Apps
+are none, writes `bin\technlov-sync.ico` and the chosen icons (Start menu, desktop), lists it in Settings > Apps
 (per user, with Uninstall), adds Technlov Sync to your start-up list (the per-user Run key, no admin
 rights) and starts it. A window lists what it did; the details go to `local\<PC>\logs\setup.log`.
 

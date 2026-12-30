@@ -78,13 +78,20 @@ func AppIconICO() ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-// writeAppIcon writes bin\sttray.ico and returns its path.
+// Windows keeps an icon's picture by its file name, so the new icon has a new
+// name: under the old one every shortcut would go on showing the old picture.
+const (
+	appIconFile    = "technlov-sync.ico"
+	oldAppIconFile = "sttray.ico"
+)
+
+// writeAppIcon writes the program's icon file into bin and returns its path.
 func writeAppIcon(bin string) (string, error) {
 	ico, err := AppIconICO()
 	if err != nil {
 		return "", err
 	}
-	p := filepath.Join(bin, "sttray.ico")
+	p := filepath.Join(bin, appIconFile)
 	return p, os.WriteFile(p, ico, 0o644)
 }
 
@@ -105,8 +112,23 @@ func shortcutPath(kind string) (string, error) {
 // name, once the present one is dealt with. Anything else is left alone.
 func removeOldShortcut(made, now string) {
 	if made != "" && !samePath(made, now) && strings.EqualFold(filepath.Base(made), oldAppName+".lnk") {
-		_ = os.Remove(made)
+		if os.Remove(made) == nil {
+			shellFileRemoved(made)
+		}
 	}
+}
+
+var pSHChangeNotify = shell32.NewProc("SHChangeNotify")
+
+// shellFileRemoved tells Explorer that a file is gone, so the desktop doesn't
+// go on showing it.
+func shellFileRemoved(path string) {
+	const shcneDelete, shcnfPathW = 0x4, 0x5
+	p, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return
+	}
+	pSHChangeNotify.Call(shcneDelete, shcnfPathW, uintptr(unsafe.Pointer(p)), 0)
 }
 
 // createShortcut writes lnk pointing at target (with args, starting in

@@ -441,6 +441,9 @@ func install(project, syncthingSrc string, opt installOptions) (out []string, er
 		out = append(out, "Warning: not listed in Settings > Apps: "+rerr.Error())
 	} else {
 		out = append(out, "Listed in Settings > Apps (uninstall it from there).")
+		if ierr == nil { // nothing names the old icon file any more
+			_ = os.Remove(filepath.Join(bin, oldAppIconFile))
+		}
 	}
 
 	// Start with Windows, and start now (outside whatever launched the
@@ -609,7 +612,7 @@ func uninstall(project string, purge bool) ([]string, error) {
 	bin := filepath.Join(project, "bin")
 	self, _ := os.Executable()
 	var failed []string
-	for _, name := range []string{"syncthing.exe", "syncthing.exe.old", "sttray.exe.old", "sttray.ico"} {
+	for _, name := range []string{"syncthing.exe", "syncthing.exe.old", "sttray.exe.old", appIconFile, oldAppIconFile} {
 		if err := os.Remove(filepath.Join(bin, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			failed = append(failed, name)
 		}

@@ -274,10 +274,14 @@ func (e *ignoreEditor) updateToggles(gtx C, u *UI, post func(func())) {
 }
 
 func countText(c syncthing.ImpactCount) string {
+	s := thousands(c.Files) + " files"
 	if c.Files == 1 {
-		return "1 file (" + humanBytes(c.Bytes) + ")"
+		s = "1 file"
 	}
-	return thousands(c.Files) + " files (" + humanBytes(c.Bytes) + ")"
+	if c.Bytes == 0 { // the index keeps no size for files that are ignored already
+		return s
+	}
+	return s + " (" + humanBytes(c.Bytes) + ")"
 }
 
 func (e *ignoreEditor) toggleItems(u *UI) []layout.Widget {
