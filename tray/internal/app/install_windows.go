@@ -165,7 +165,7 @@ func runSetup(args []string) bool {
 	} else {
 		lines, err = uninstall(project, purge)
 	}
-	title := "Syncthing Tray " + args[0]
+	title := appName + " " + args[0]
 	log.Printf("%s: %s (err=%v)", args[0], strings.Join(lines, " | "), err)
 	if err != nil {
 		lines = append(lines, "", "Failed: "+err.Error())
@@ -240,7 +240,7 @@ func quitRunningTray() (found bool, err error) {
 			return true, nil
 		}
 	}
-	return true, errors.New("the running Syncthing Tray did not quit within 45 s; quit it from its menu and run this again")
+	return true, errors.New("the running " + appName + " did not quit within 45 s; quit it from its menu and run this again")
 }
 
 func askRunningToQuitProbe() bool {
@@ -307,7 +307,7 @@ func install(project, syncthingSrc string, opt installOptions) (out []string, er
 	if found, err := quitRunningTray(); err != nil {
 		return out, err
 	} else if found {
-		out = append(out, "Stopped the running Syncthing Tray.")
+		out = append(out, "Stopped the running "+appName+".")
 		// If anything below fails, start the tray that is there again: a
 		// failed update must not leave the PC without sync.
 		defer func() {
@@ -315,7 +315,7 @@ func install(project, syncthingSrc string, opt installOptions) (out []string, er
 				return
 			}
 			if exe := filepath.Join(bin, "sttray.exe"); fileExists(exe) && launchDetached(exe) == nil {
-				out = append(out, "Started the existing Syncthing Tray again.")
+				out = append(out, "Started the existing "+appName+" again.")
 			}
 		}()
 	}
@@ -425,9 +425,11 @@ func install(project, syncthingSrc string, opt installOptions) (out []string, er
 				out = append(out, "Warning: could not make the "+sc.name+" icon: "+serr.Error())
 				continue
 			}
+			removeOldShortcut(st.Shortcuts[sc.kind], p)
 			st.Shortcuts[sc.kind] = p
 			out = append(out, "Icon on the "+sc.name+".")
 		} else if _, ok := st.Shortcuts[sc.kind]; ok {
+			removeOldShortcut(st.Shortcuts[sc.kind], p)
 			_ = os.Remove(p) // made by an earlier install, no longer wanted
 			delete(st.Shortcuts, sc.kind)
 		}
@@ -467,7 +469,8 @@ func fileExists(p string) bool {
 }
 
 // appsEntryProject is the InstallLocation of the Settings > Apps entry
-// ("" if there is none), and whether the entry is Syncthing Tray's at all.
+// ("" if there is none), and whether the entry is this program's at all,
+// under its present name or the old one.
 func appsEntryProject() (loc string, ours bool) {
 	k, err := registry.OpenKey(registry.CURRENT_USER, uninstallKey, registry.QUERY_VALUE)
 	if err != nil {
@@ -476,11 +479,11 @@ func appsEntryProject() (loc string, ours bool) {
 	defer k.Close()
 	name, _, _ := k.GetStringValue("DisplayName")
 	loc, _, _ = k.GetStringValue("InstallLocation")
-	return loc, name == "Syncthing Tray"
+	return loc, name == appName || name == oldAppName
 }
 
 // registerUninstall writes the Settings > Apps entry (per user). An entry
-// of the same key name that is not Syncthing Tray's is left alone.
+// of the same key name that is not this program's is left alone.
 func registerUninstall(project, bin, trayDst, icon string) error {
 	if _, ours := appsEntryProject(); !ours {
 		return errors.New("another program uses the entry name SyncthingTray")
@@ -497,13 +500,13 @@ func registerUninstall(project, bin, trayDst, icon string) error {
 		}
 	}
 	for name, v := range map[string]string{
-		"DisplayName":     "Syncthing Tray",
+		"DisplayName":     appName,
 		"DisplayVersion":  version,
-		"Publisher":       "Syncthing Tray (Windows fork of Syncthing)",
+		"Publisher":       appMaker,
 		"DisplayIcon":     icon,
 		"InstallLocation": project,
 		"UninstallString": `"` + trayDst + `" uninstall`,
-		"URLInfoAbout":    "https://github.com/Alihkhawaher/syncthing",
+		"URLInfoAbout":    appSite,
 		"InstallDate":     time.Now().Format("20060102"),
 	} {
 		if err := k.SetStringValue(name, v); err != nil {
@@ -562,25 +565,26 @@ func uninstall(project string, purge bool) ([]string, error) {
 	if found, err := quitRunningTray(); err != nil {
 		return out, err
 	} else if found {
-		out = append(out, "Stopped Syncthing Tray and its Syncthing.")
+		out = append(out, "Stopped "+appName+" and its Syncthing.")
 	}
 	// Start-up, icons and the Settings > Apps entry are shared by name with
-	// any other install of Syncthing Tray on this PC: remove them only if
+	// any other install of the program on this PC: remove them only if
 	// they are this install's.
 	if autostartIs(trayExe) {
 		if err := setAutostart(false, ""); err != nil {
 			return out, err
 		}
-		out = append(out, "Syncthing Tray no longer starts with Windows.")
+		out = append(out, appName+" no longer starts with Windows.")
 	}
 	loc, ours := appsEntryProject()
 	owner := ours && (loc == "" || samePath(loc, project))
 
 	st := loadInstallState(project)
 	if owner {
-		for kind := range st.Shortcuts {
+		for kind, made := range st.Shortcuts {
 			if p, err := shortcutPath(kind); err == nil && os.Remove(p) == nil {
 				out = append(out, "Removed the icon "+p)
+				removeOldShortcut(made, p)
 			}
 		}
 		if loc != "" && registry.DeleteKey(registry.CURRENT_USER, uninstallKey) == nil {

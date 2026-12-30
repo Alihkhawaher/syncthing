@@ -69,12 +69,12 @@ func TestExtractPayload(t *testing.T) {
 
 func TestSetupDirFor(t *testing.T) {
 	root := t.TempDir()
-	if got := setupDirFor(root); got != filepath.Join(root, "Syncthing Tray") {
-		t.Errorf("a plain folder gets a Syncthing Tray folder inside: %s", got)
+	if got := setupDirFor(root); got != filepath.Join(root, "Technlov Sync") {
+		t.Errorf("a plain folder gets a Technlov Sync folder inside: %s", got)
 	}
 	named := filepath.Join(root, "syncthing tray")
 	if got := setupDirFor(named); got != named {
-		t.Errorf("a folder named after the app is used as is: %s", got)
+		t.Errorf("a folder with the program's old name is used as is: %s", got)
 	}
 	inst := filepath.Join(root, "sync")
 	os.MkdirAll(filepath.Join(inst, "bin"), 0o755)
@@ -109,7 +109,7 @@ func TestSetupScreenshot(t *testing.T) {
 	}
 	defer w.Release()
 	applyPalette(darkPalette)
-	u := newSetupUI(nil, `C:\Users\Sam\AppData\Local\Programs\Syncthing Tray`, false)
+	u := newSetupUI(nil, `C:\Users\Sam\AppData\Local\Programs\Technlov Sync`, false)
 	u.pcName = "SAM-PC" // this repository is public: never the real PC's name
 	setThemePalette(u.th)
 	var ops op.Ops
@@ -138,7 +138,7 @@ func TestSetupScreenshot(t *testing.T) {
 }
 
 func TestAppIconICO(t *testing.T) {
-	ico, err := appIconICO()
+	ico, err := AppIconICO()
 	if err != nil {
 		t.Fatal(err)
 	}

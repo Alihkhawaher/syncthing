@@ -28,7 +28,8 @@ func revealInExplorer(p string) error {
 	return cmd.Start()
 }
 
-const autostartName = "Syncthing Tray"
+// autostartName keeps the old name, so an update finds the entry (brand.go).
+const autostartName = oldAppName
 
 // Start with Windows uses the per-user Run key, like SyncTrayzor did. (A
 // scheduled task "at log on" needs administrator rights to create.)

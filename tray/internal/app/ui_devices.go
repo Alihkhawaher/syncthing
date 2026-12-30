@@ -669,7 +669,7 @@ func (p *devicesPage) howTo(gtx C, th *material.Theme, snap Snapshot, data devDa
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(titleRow),
 				step(1, "Add the other device here",
-					"Click Add device and paste the other device's ID. On that device the ID is on Syncthing Tray's Devices page (or in Syncthing's web page: Actions › Show ID). On the same network it is listed in the form: just pick it."),
+					"Click Add device and paste the other device's ID. On that device the ID is on "+appName+"'s Devices page (or in Syncthing's web page: Actions › Show ID). On the same network it is listed in the form: just pick it."),
 				step(2, "Accept on the other device",
 					"Within a minute the other device shows \""+me+" wants to connect\". Accept it there. (Or add this PC's ID there the same way.) Both then show Connected."),
 				step(3, "Share folders",

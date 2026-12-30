@@ -27,6 +27,7 @@ type settingsPage struct {
 	list                                widget.List
 
 	save, restart, web, logs, stlog widget.Clickable
+	site, source                    widget.Clickable
 	theme                           [3]widget.Clickable // System, Light, Dark
 	status                          string
 	statErr                         bool
@@ -85,9 +86,9 @@ func (p *settingsPage) layout(gtx C, u *UI, snap Snapshot) D {
 			if err := setAutostart(want, exe); err != nil {
 				p.setStatus("Start with Windows: "+err.Error(), true)
 			} else if want {
-				p.setStatus("Syncthing Tray will start when you sign in to Windows.", false)
+				p.setStatus(appName+" will start when you sign in to Windows.", false)
 			} else {
-				p.setStatus("Syncthing Tray will no longer start with Windows.", false)
+				p.setStatus(appName+" will no longer start with Windows.", false)
 			}
 			u.Invalidate()
 		}()
@@ -198,6 +199,7 @@ func (p *settingsPage) layout(gtx C, u *UI, snap Snapshot) D {
 				)
 			})
 		},
+		func(gtx C) D { return p.about(th, gtx, a.demo) },
 		func(gtx C) D {
 			return layout.Inset{Top: 4}.Layout(gtx, func(gtx C) D {
 				return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
@@ -227,6 +229,33 @@ func (p *settingsPage) layout(gtx C, u *UI, snap Snapshot) D {
 		},
 	}
 	return p.list.Layout(gtx, len(sections), func(gtx C, i int) D { return sections[i](gtx) })
+}
+
+// about says who made the program and what it is built on.
+func (p *settingsPage) about(th *material.Theme, gtx C, demo bool) D {
+	for _, x := range []struct {
+		b   *widget.Clickable
+		url string
+	}{{&p.site, appSite}, {&p.source, appSource}} {
+		if x.b.Clicked(gtx) && !demo {
+			go func() { _ = openPath(x.url) }()
+		}
+	}
+	return card(th, gtx, "About", func(gtx C) D {
+		return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
+			layout.Rigid(lbl(th, 14, appName+" "+version+", by "+appMaker, cText).Layout),
+			rowGap(4),
+			layout.Rigid(lbl(th, 12, appCredit, cFaint).Layout),
+			rowGap(10),
+			layout.Rigid(func(gtx C) D {
+				return layout.Flex{}.Layout(gtx,
+					layout.Rigid(func(gtx C) D { return button(th, gtx, &p.site, btnSubtle, "technlov.com", true) }),
+					layout.Rigid(layout.Spacer{Width: 8}.Layout),
+					layout.Rigid(func(gtx C) D { return button(th, gtx, &p.source, btnSubtle, "Source code", true) }),
+				)
+			}),
+		)
+	})
 }
 
 var themeChoices = [3]string{themeSystem, themeLight, themeDark}

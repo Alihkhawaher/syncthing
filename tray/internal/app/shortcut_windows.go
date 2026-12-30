@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"unsafe"
 
@@ -33,21 +34,21 @@ const (
 	vtSLSetIconLocation   = 17
 	vtSLSetPath           = 20
 	vtPFSave              = 6
-	shortcutName          = "Syncthing Tray.lnk"
-	shortcutDescription   = "Syncthing Tray: file sync status, conflicts, folders and devices"
+	shortcutName          = appName + ".lnk"
+	shortcutDescription   = appName + ": file sync status, conflicts, folders and devices"
 	shortcutKindDesktop   = "desktop"
 	shortcutKindStartMenu = "startmenu"
 )
 
-// appIconICO is the program's icon (the up-to-date tray icon) as a .ico with
-// PNG images at the sizes Windows asks for, for the shortcuts and the
-// Settings > Apps entry (sttray.exe itself carries no icon resource).
-func appIconICO() ([]byte, error) {
+// AppIconICO is the program's icon as a .ico with PNG images at the sizes
+// Windows asks for: for the shortcuts, the Settings > Apps entry and, in
+// released programs, the exe itself (tools/resources).
+func AppIconICO() ([]byte, error) {
 	sizes := []int{16, 20, 24, 32, 40, 48, 64, 256}
 	var imgs [][]byte
 	for _, s := range sizes {
 		var b bytes.Buffer
-		if err := png.Encode(&b, trayIcon(s, OverallIdle, false)); err != nil {
+		if err := png.Encode(&b, appIcon(s)); err != nil {
 			return nil, err
 		}
 		imgs = append(imgs, b.Bytes())
@@ -79,7 +80,7 @@ func appIconICO() ([]byte, error) {
 
 // writeAppIcon writes bin\sttray.ico and returns its path.
 func writeAppIcon(bin string) (string, error) {
-	ico, err := appIconICO()
+	ico, err := AppIconICO()
 	if err != nil {
 		return "", err
 	}
@@ -98,6 +99,14 @@ func shortcutPath(kind string) (string, error) {
 		return "", err
 	}
 	return filepath.Join(dir, shortcutName), nil
+}
+
+// removeOldShortcut removes a shortcut an earlier version made under the old
+// name, once the present one is dealt with. Anything else is left alone.
+func removeOldShortcut(made, now string) {
+	if made != "" && !samePath(made, now) && strings.EqualFold(filepath.Base(made), oldAppName+".lnk") {
+		_ = os.Remove(made)
+	}
 }
 
 // createShortcut writes lnk pointing at target (with args, starting in

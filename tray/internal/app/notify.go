@@ -88,7 +88,7 @@ func (a *trayApp) folderErrored(folderName string) {
 		time.Sleep(errorSettle)
 		for _, f := range a.st.Snapshot().Folders {
 			if f.Name() == folderName && !f.Paused && (f.Status.Errors > 0 || f.Status.Error != "") {
-				a.notify("error", "Sync error", folderName+" has files that could not be synced. Open Syncthing Tray for details.")
+				a.notify("error", "Sync error", folderName+" has files that could not be synced. Open "+appName+" for details.")
 				return
 			}
 		}

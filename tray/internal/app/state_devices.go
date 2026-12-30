@@ -126,10 +126,10 @@ func (a *trayApp) pendingRefresher() {
 		// Once per request, within the shared notification budget.
 		p := fresh[0]
 		title := pendingName(p) + " wants to connect"
-		msg := "A device (ID " + syncthing.ShortID(p.DeviceID) + ") asks to connect to this PC. Open Syncthing Tray › Devices to accept or ignore it."
+		msg := "A device (ID " + syncthing.ShortID(p.DeviceID) + ") asks to connect to this PC. Open " + appName + " › Devices to accept or ignore it."
 		if len(fresh) > 1 {
 			title = "Devices want to connect"
-			msg = "Several devices ask to connect to this PC. Open Syncthing Tray › Devices to accept or ignore them."
+			msg = "Several devices ask to connect to this PC. Open " + appName + " › Devices to accept or ignore them."
 		}
 		if a.notify("device request", title, msg) {
 			a.st.MarkPendingAnnounced(fresh)

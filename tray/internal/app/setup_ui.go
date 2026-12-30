@@ -25,13 +25,13 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
-// The setup program (SyncthingTray-Setup-<version>.exe, built from this
+// The setup program (TechnlovSync-Setup-<version>.exe, built from this
 // folder with -tags setup; entry point in setup_main.go). One window: choose
 // the folder and the icons, Install, done. It carries sttray.exe and
 // syncthing.exe in a zip and installs them with the same install() as
 // "sttray.exe install", so both ways give the same result.
 
-const setupAppName = "Syncthing Tray"
+const setupAppName = appName
 
 // setupDefaultDir is where setup installs: the folder of an existing install
 // (its Settings > Apps entry, else its start-up entry), else the user's own
@@ -52,19 +52,19 @@ func setupDefaultDir() (dir string, existing bool) {
 	return filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", setupAppName), false
 }
 
-// isInstallDir reports whether dir already holds Syncthing Tray.
+// isInstallDir reports whether dir already holds the program.
 func isInstallDir(dir string) bool {
 	_, err := os.Stat(filepath.Join(dir, "bin", "sttray.exe"))
 	return err == nil
 }
 
 // setupDirFor is the install folder for a folder the user picked: the
-// picked folder itself if it already holds Syncthing Tray or is named after
-// it, else a "Syncthing Tray" folder inside it (so picking D:\Apps does not
+// picked folder itself if it already holds the program or is named after it
+// (old name too), else a "Technlov Sync" folder inside it (so picking D:\Apps does not
 // scatter bin\ and local\ into D:\Apps).
 func setupDirFor(picked string) string {
 	picked = filepath.Clean(picked)
-	if isInstallDir(picked) || strings.EqualFold(filepath.Base(picked), setupAppName) {
+	if isInstallDir(picked) || strings.EqualFold(filepath.Base(picked), setupAppName) || strings.EqualFold(filepath.Base(picked), oldAppName) {
 		return picked
 	}
 	return filepath.Join(picked, setupAppName)
@@ -168,7 +168,7 @@ type setupUI struct {
 
 func newSetupUI(payload []byte, dir string, existing bool) *setupUI {
 	u := &setupUI{th: newTheme(), payload: payload, dir: dir, existing: existing, pcName: computerName()}
-	u.logo = paint.NewImageOp(trayIcon(96, OverallIdle, false))
+	u.logo = paint.NewImageOp(appIcon(96))
 	u.loadChoices(dir)
 	return u
 }
@@ -272,7 +272,7 @@ func (u *setupUI) layout(gtx C, w *app.Window) D {
 
 	if u.change.Clicked(gtx) && step == setupForm {
 		go func() {
-			p, err := pickPath("Install Syncthing Tray in", "Choose", filepath.Dir(dir), true)
+			p, err := pickPath("Install "+appName+" in", "Choose", filepath.Dir(dir), true)
 			if err != nil {
 				return
 			}
@@ -317,7 +317,7 @@ func (u *setupUI) layout(gtx C, w *app.Window) D {
 				case setupRunning:
 					return u.message(gtx, "Installing…", []string{
 						"Copying the programs into " + filepath.Join(dir, "bin") + ".",
-						"If Syncthing Tray or SyncTrayzor is running, it is stopped first; that can take up to a minute.",
+						"If " + appName + " or SyncTrayzor is running, it is stopped first; that can take up to a minute.",
 					}, cMuted)
 				case setupDone:
 					return u.message(gtx, "Done", lines, cMuted)
@@ -348,7 +348,7 @@ func (u *setupUI) layout(gtx C, w *app.Window) D {
 					add(&u.close, btnGhost, "Close", false)
 				case setupDone:
 					if !started {
-						add(&u.open, btnGhost, "Open Syncthing Tray", true)
+						add(&u.open, btnGhost, "Open "+appName, true)
 					}
 					add(&u.close, btnPrimary, "Close", true)
 				case setupFailed:
@@ -370,7 +370,7 @@ func (u *setupUI) header(gtx C) D {
 		layout.Rigid(func(gtx C) D {
 			return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 				layout.Rigid(bold(lbl(th, 22, setupAppName, cText)).Layout),
-				layout.Rigid(lbl(th, 12.5, "Setup · "+version, cFaint).Layout),
+				layout.Rigid(lbl(th, 12.5, "Setup · "+version+" · by "+appMaker, cFaint).Layout),
 			)
 		}),
 	)
@@ -380,7 +380,7 @@ func (u *setupUI) form(gtx C, dir string, existing bool) D {
 	th := u.th
 	note := `Programs go in bin\, this PC's settings in local\` + u.pcName + `\. No admin rights needed.`
 	if existing {
-		note = "Syncthing Tray is installed here: setup updates it and keeps your settings."
+		note = "The program is installed here: setup updates it and keeps your settings."
 	}
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(bold(lbl(th, 13, "Install folder", cText)).Layout),
@@ -401,7 +401,7 @@ func (u *setupUI) form(gtx C, dir string, existing bool) D {
 			return boxFull(gtx, cCard, 12, 16, func(gtx C) D {
 				return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 					layout.Rigid(func(gtx C) D {
-						return toggleRow(th, gtx, &u.startMenu, "Icon in the Start menu", "Find it by typing \"Syncthing\" in Start", true)
+						return toggleRow(th, gtx, &u.startMenu, "Icon in the Start menu", "Find it by typing \""+appName+"\" in Start", true)
 					}),
 					layout.Rigid(func(gtx C) D {
 						return toggleRow(th, gtx, &u.desk, "Icon on the desktop", "A shortcut that opens the window", true)
@@ -410,13 +410,13 @@ func (u *setupUI) form(gtx C, dir string, existing bool) D {
 						return toggleRow(th, gtx, &u.auto, "Start with Windows", "Keeps your folders in sync from sign-in", true)
 					}),
 					layout.Rigid(func(gtx C) D {
-						return toggleRow(th, gtx, &u.runNow, "Start Syncthing Tray when setup finishes", "Its icon appears in the notification area", true)
+						return toggleRow(th, gtx, &u.runNow, "Start "+appName+" when setup finishes", "Its icon appears in the notification area", true)
 					}),
 				)
 			})
 		}),
 		layout.Rigid(layout.Spacer{Height: 14}.Layout),
-		layout.Rigid(lbl(th, 12, "If SyncTrayzor is running, it is closed and stops starting with Windows (uninstalling Syncthing Tray puts that back). "+
+		layout.Rigid(lbl(th, 12, "If SyncTrayzor is running, it is closed and stops starting with Windows (uninstalling "+appName+" puts that back). "+
 			"Syncthing's own settings and data are kept. Uninstall from Settings > Apps.", cFaint).Layout),
 	)
 }

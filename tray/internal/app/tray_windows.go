@@ -215,7 +215,7 @@ func runTray(t *Tray, ready chan<- error) {
 		ready <- err
 		return
 	}
-	title, _ := windows.UTF16PtrFromString("Syncthing Tray")
+	title, _ := windows.UTF16PtrFromString(appName)
 	hwnd, _, err := pCreateWindowExW.Call(0, uintptr(unsafe.Pointer(cls)), uintptr(unsafe.Pointer(title)),
 		0, 0, 0, 0, 0, 0, 0, hinst, 0)
 	if hwnd == 0 {

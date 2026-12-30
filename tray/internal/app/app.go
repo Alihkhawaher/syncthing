@@ -296,7 +296,7 @@ func (a *trayApp) menu() []MenuItem {
 		pause = "Resume all"
 	}
 	return []MenuItem{
-		{ID: cmdOpen, Title: "Open Syncthing Tray", Default: true},
+		{ID: cmdOpen, Title: "Open " + appName, Default: true},
 		{ID: cmdConflicts, Title: conflicts, Disabled: n == 0},
 		{ID: cmdWeb, Title: "Syncthing settings (web page)", Disabled: !snap.Running},
 		{},

@@ -62,7 +62,7 @@ type UI struct {
 
 func newUI(a *trayApp) *UI {
 	u := &UI{a: a, th: newTheme(), balloonPg: pageOverview}
-	u.logo = paint.NewImageOp(trayIcon(96, OverallIdle, false))
+	u.logo = paint.NewImageOp(appIcon(96))
 	u.cf.init()
 	watchSystemTheme(u.Invalidate) // "system" theme: follow Windows' app mode as it changes
 	return u
@@ -114,7 +114,7 @@ func (u *UI) Open(p page) {
 	u.mu.Unlock()
 
 	w.Option(
-		app.Title("Syncthing"),
+		app.Title(appName),
 		app.Size(unit.Dp(1160), unit.Dp(740)),
 		app.MinSize(unit.Dp(860), unit.Dp(560)),
 	)
@@ -311,8 +311,8 @@ func (u *UI) sidebar(gtx C, snap Snapshot, pg page) D {
 						layout.Rigid(layout.Spacer{Width: 10}.Layout),
 						layout.Rigid(func(gtx C) D {
 							return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
-								layout.Rigid(bold(lbl(th, 17, "Syncthing", cText)).Layout),
-								layout.Rigid(lbl(th, 11, "Tray "+version, cFaint).Layout),
+								layout.Rigid(bold(lbl(th, 17, appName, cText)).Layout),
+								layout.Rigid(lbl(th, 11, version, cFaint).Layout),
 							)
 						}),
 					)
