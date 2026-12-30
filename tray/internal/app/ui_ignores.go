@@ -26,7 +26,8 @@ type ignoreEditor struct {
 	lines    []syncthing.IgnoreLine
 	textMode bool
 	text     widget.Editor
-	mode     [2]widget.Clickable
+	mode     [3]widget.Clickable // toggles, list, text
+	tg       ignoreToggles       // ui_toggles.go
 
 	addEd                                 widget.Editor
 	addBtn, pickFile, pickFolder, presets widget.Clickable
@@ -80,6 +81,7 @@ func (e *ignoreEditor) reset(root string, f syncthing.IgnoreFile) {
 	e.textMode = false
 	e.msg, e.msgErr = "", false
 	e.pick.open, e.preset.open = false, false
+	e.tg.reset(root)
 }
 
 // current is the list as it would be saved.
@@ -91,7 +93,7 @@ func (e *ignoreEditor) current() []string {
 }
 
 func (e *ignoreEditor) dirty() bool {
-	return !e.unreadable && !slices.Equal(e.current(), e.loaded)
+	return !e.unreadable && (!slices.Equal(e.current(), e.loaded) || e.tg.dirty())
 }
 
 // effLines is the list as it stands: the text box in text mode.
@@ -107,6 +109,11 @@ func (e *ignoreEditor) problems() []string {
 	ls := e.effLines()
 	probs := syncthing.ListProblems(ls)
 	var out []string
+	if e.tg.dirty() {
+		if p := e.tg.cur.Problem(); p != "" {
+			out = append(out, "toggles: "+p)
+		}
+	}
 	for i := range ls {
 		if p, ok := probs[i]; ok {
 			out = append(out, fmt.Sprintf("line %d: %s", i+1, p))
@@ -174,12 +181,25 @@ func (e *ignoreEditor) visible() []int {
 func (e *ignoreEditor) update(gtx C, u *UI, post func(func())) {
 	e.addEd.SingleLine, e.addEd.Submit = true, true
 	e.testEd.SingleLine = true
-	if e.mode[0].Clicked(gtx) && e.textMode {
-		e.toList()
+	if e.mode[0].Clicked(gtx) && !e.tg.off {
+		if e.textMode {
+			e.toList()
+		}
+		e.tg.show = true
 	}
-	if e.mode[1].Clicked(gtx) && !e.textMode {
-		e.toText()
+	if e.mode[1].Clicked(gtx) {
+		if e.textMode {
+			e.toList()
+		}
+		e.tg.show = false
 	}
+	if e.mode[2].Clicked(gtx) {
+		if !e.textMode {
+			e.toText()
+		}
+		e.tg.show = false
+	}
+	e.updateToggles(gtx, u, post)
 	if e.helpBtn.Clicked(gtx) {
 		e.showHelp = !e.showHelp
 	}

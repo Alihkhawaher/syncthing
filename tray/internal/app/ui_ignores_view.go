@@ -15,7 +15,7 @@ var ignoreHelp = []string{
 	"A line starting with / matches only at the top of this folder. Any other line matches in every folder inside it.",
 	"* stands for any characters in a name, ** also across folders, ? for one character, [abc] for one of a, b or c.",
 	"Exception (!): keep syncing what matches, even if a later line would ignore it. Exceptions make Syncthing look inside ignored folders, so scans take longer.",
-	"Any case (?i): upper and lower case count as the same.",
+	"Any case (?i): upper and lower case count as the same. On Windows they always do; this is for a list shared with other systems.",
 	"May delete (?d): Syncthing may delete the match when it is all that stops a folder deleted on another device from being removed here.",
 	"// starts a comment. #include <file> adds the lines of another file; it is kept exactly as it is.",
 	"Ignoring something never deletes it, here or on other devices. After you save, Syncthing rescans the folder.",
@@ -50,6 +50,14 @@ func (e *ignoreEditor) items(u *UI) []layout.Widget {
 				return note(th, gtx, cRed, "Syncthing can't use this list as it is: "+e.loadErr+". Fix the line marked in red (or the #include file it names), then save.")
 			})
 		})
+	}
+	if e.tg.show {
+		if e.msg != "" {
+			items = append(items, func(gtx C) D {
+				return layout.Inset{Bottom: 8}.Layout(gtx, lbl(th, 13, e.msg, cAccent).Layout)
+			})
+		}
+		return append(items, e.toggleItems(u)...)
 	}
 	items = append(items,
 		func(gtx C) D { return e.addBar(th, gtx) },
@@ -109,13 +117,23 @@ func (e *ignoreEditor) items(u *UI) []layout.Widget {
 	return items
 }
 
+func (e *ignoreEditor) introText() string {
+	if e.tg.show {
+		return "Switch on what you don't want synced. The files stay where they are; nothing is deleted. The other devices of this folder can use the same choice: open this page there and click Use them here too. If you switch something off again later, files that changed on both sides meanwhile show up as conflicts."
+	}
+	return "What matches a line below is not synced to or from this PC. It stays on disk; nothing is deleted. Lines are checked from the top: the first match decides."
+}
+
 func (e *ignoreEditor) intro(th *material.Theme, gtx C) D {
 	return layout.Flex{Axis: layout.Vertical}.Layout(gtx,
 		layout.Rigid(func(gtx C) D {
 			return layout.Flex{Alignment: layout.Middle}.Layout(gtx,
-				layout.Flexed(1, lbl(th, 13, "What matches a line below is not synced to or from this PC. It stays on disk; nothing is deleted. Lines are checked from the top: the first match decides.", cMuted).Layout),
+				layout.Flexed(1, lbl(th, 13, e.introText(), cMuted).Layout),
 				layout.Rigid(layout.Spacer{Width: 12}.Layout),
 				layout.Rigid(func(gtx C) D {
+					if e.tg.show {
+						return D{}
+					}
 					t := "How it works"
 					if e.showHelp {
 						t = "Hide help"
@@ -126,16 +144,22 @@ func (e *ignoreEditor) intro(th *material.Theme, gtx C) D {
 					if e.unreadable {
 						return D{}
 					}
-					sel := 0
+					sel := 1
 					if e.textMode {
-						sel = 1
+						sel = 2
 					}
-					return tabBar(th, gtx, e.mode[:], []string{"List", "Text"}, sel, nil)
+					if e.tg.off {
+						return tabBar(th, gtx, e.mode[1:], []string{"List", "Text"}, sel-1, nil)
+					}
+					if e.tg.show {
+						sel = 0
+					}
+					return tabBar(th, gtx, e.mode[:], []string{"Toggles", "List", "Text"}, sel, nil)
 				}),
 			)
 		}),
 		layout.Rigid(func(gtx C) D {
-			if !e.showHelp {
+			if !e.showHelp || e.tg.show {
 				return D{}
 			}
 			return layout.Inset{Top: 8}.Layout(gtx, func(gtx C) D {
@@ -214,7 +238,7 @@ func (e *ignoreEditor) tester(th *material.Theme, gtx C) D {
 				if p == "" {
 					return D{}
 				}
-				ls := e.effLines()
+				ls, from := syncthing.ExpandShared(e.effLines(), e.tg.cur)
 				i, ign := syncthing.MatchIgnore(ls, p)
 				incl := ""
 				for _, l := range ls {
@@ -225,10 +249,12 @@ func (e *ignoreEditor) tester(th *material.Theme, gtx C) D {
 				switch {
 				case i < 0:
 					return oneLine(lbl(th, 13, "✓ Synced: no line matches it"+incl, cGreen)).Layout(gtx)
+				case ign && from[i] < 0:
+					return oneLine(lbl(th, 13, "✕ Ignored by the toggle “"+e.tg.cur.ToggleOf(ls[i].Raw)+"”", cAmber)).Layout(gtx)
 				case ign:
-					return oneLine(lbl(th, 13, fmt.Sprintf("✕ Ignored by line %d: %s", i+1, ls[i].Raw), cAmber)).Layout(gtx)
+					return oneLine(lbl(th, 13, fmt.Sprintf("✕ Ignored by line %d: %s", from[i]+1, ls[i].Raw), cAmber)).Layout(gtx)
 				}
-				return oneLine(lbl(th, 13, fmt.Sprintf("✓ Synced: kept by the exception on line %d: %s", i+1, ls[i].Raw), cGreen)).Layout(gtx)
+				return oneLine(lbl(th, 13, fmt.Sprintf("✓ Synced: kept by the exception on line %d: %s", max(from[i], 0)+1, ls[i].Raw), cGreen)).Layout(gtx)
 			}),
 		)
 	})

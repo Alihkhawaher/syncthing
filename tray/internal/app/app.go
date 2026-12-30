@@ -182,6 +182,9 @@ func (a *trayApp) trayUpdater() {
 }
 
 func (a *trayApp) effects(fx EventEffects) {
+	for _, id := range fx.TogglesChanged {
+		go a.applyToggles(id)
+	}
 	if fx.RefreshConflicts {
 		a.RequestConflictRefresh()
 	}

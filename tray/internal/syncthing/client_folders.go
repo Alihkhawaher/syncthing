@@ -372,6 +372,13 @@ func (c *Client) Ignores(ctx context.Context, folder string) (f IgnoreFile, err 
 	return
 }
 
+// IgnoreImpact counts what groups of patterns match among the files synced
+// now, and lists the live databases. Only this fork's Syncthing has it.
+func (c *Client) IgnoreImpact(ctx context.Context, folder string, groups []ImpactGroup) (im IgnoreImpact, err error) {
+	err = c.do(ctx, c.long, http.MethodPost, "/rest/db/ignores/impact?folder="+url.QueryEscape(folder), map[string]any{"groups": groups}, &im)
+	return
+}
+
 // SetIgnores writes the folder's .stignore (Syncthing then rescans it) and
 // returns the file as Syncthing now reads it.
 func (c *Client) SetIgnores(ctx context.Context, folder string, lines []string) (f IgnoreFile, err error) {

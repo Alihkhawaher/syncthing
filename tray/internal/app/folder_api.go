@@ -23,6 +23,8 @@ type folderAPI interface {
 	Stats(ctx context.Context) (map[string]syncthing.FolderStats, error)
 	Ignores(ctx context.Context, id string) (syncthing.IgnoreFile, error)
 	SetIgnores(ctx context.Context, id string, lines []string) (syncthing.IgnoreFile, error)
+	SaveToggles(ctx context.Context, root string, loaded syncthing.SharedIgnores, text string, force bool) error
+	IgnoreImpact(ctx context.Context, id string) (syncthing.IgnoreImpact, error)
 	Accept(ctx context.Context, p syncthing.PendingFolder, path string, base syncthing.FolderSettings) (existing bool, err error)
 	Dismiss(ctx context.Context, p syncthing.PendingFolder) error
 	IgnorePending(ctx context.Context, p syncthing.PendingFolder) error
@@ -160,6 +162,18 @@ func (l liveFolders) Ignores(ctx context.Context, id string) (syncthing.IgnoreFi
 		return syncthing.IgnoreFile{}, err
 	}
 	return c.Ignores(ctx, id)
+}
+
+func (l liveFolders) SaveToggles(_ context.Context, root string, loaded syncthing.SharedIgnores, text string, force bool) error {
+	return writeSharedIgnores(root, loaded, text, force)
+}
+
+func (l liveFolders) IgnoreImpact(ctx context.Context, id string) (syncthing.IgnoreImpact, error) {
+	c, err := l.c()
+	if err != nil {
+		return syncthing.IgnoreImpact{}, err
+	}
+	return c.IgnoreImpact(ctx, id, syncthing.ToggleGroups())
 }
 
 func (l liveFolders) SetIgnores(ctx context.Context, id string, lines []string) (syncthing.IgnoreFile, error) {

@@ -180,6 +180,7 @@ func (e *folderEditor) fill(f syncthing.FolderSettings, ignores syncthing.Ignore
 	if e.order == "" {
 		e.order = "random"
 	}
+	e.ign.tg.off, e.ign.tg.folderID = e.isNew, f.ID
 	e.ign.reset(expandTilde(f.Path, e.home), ignores)
 }
 
@@ -620,6 +621,7 @@ func (e *folderEditor) doSave(u *UI, snap Snapshot, force bool) {
 	ignLines := e.ign.current()
 	loaded := e.ign.loaded
 	textMode := e.ign.textMode
+	togDirty, togCur, togLoaded := e.ign.tg.dirty() && !encrypted, e.ign.tg.cur.Clone(), e.ign.tg.loaded
 	if e.isNew {
 		f.Path = expandTilde(f.Path, e.home)
 		if encrypted {
@@ -694,10 +696,22 @@ func (e *folderEditor) doSave(u *UI, snap Snapshot, force bool) {
 			case !force && !slices.Equal(normIgnore(server.Lines), loaded) && !slices.Equal(normIgnore(server.Lines), ignLines):
 				conflict = true
 			default:
-				var res syncthing.IgnoreFile
-				res, err = api.SetIgnores(ctx, orig.ID, ignLines)
+				// The toggles' file first: .stignore must never name a file
+				// that isn't there. Then .stignore, also when it is the same,
+				// so Syncthing reads both again and rescans.
+				if togDirty {
+					err = api.SaveToggles(ctx, orig.Path, togLoaded, togCur.Build(), force)
+					if errors.Is(err, errTogglesChanged) {
+						err, conflict = nil, true
+						break
+					}
+				}
 				if err == nil {
-					saved = &res
+					var res syncthing.IgnoreFile
+					res, err = api.SetIgnores(ctx, orig.ID, ignLines)
+					if err == nil {
+						saved = &res
+					}
 				}
 			}
 		}
@@ -719,6 +733,7 @@ func (e *folderEditor) doSave(u *UI, snap Snapshot, force bool) {
 					// Keep the user's unsaved list (from the text box in
 					// text mode) for "Save mine over it".
 					e.ign.lines = syncthing.ParseIgnoreLines(ignLines)
+					e.ign.tg.cur = togCur
 				}
 				if textMode {
 					e.ign.toText()

@@ -340,6 +340,8 @@ func (s *State) SetConnections(conns syncthing.Connections, dt time.Duration) {
 
 // EventEffects tells the app what else to do after an event.
 type EventEffects struct {
+	// TogglesChanged: folders whose shared ignore toggles another device changed.
+	TogglesChanged   []string
 	Reload           bool // config changed: reload everything
 	RefreshConflicts bool
 	Disconnected     *DeviceView
@@ -464,6 +466,9 @@ func (s *State) Apply(ev syncthing.Event) (fx EventEffects) {
 			if strings.Contains(d.Item, ".sync-conflict-") {
 				fx.RefreshConflicts = true
 			}
+			if d.Item == syncthing.SharedIgnoreFile && d.Error == "" && d.Action != "delete" {
+				fx.TogglesChanged = append(fx.TogglesChanged, d.Folder)
+			}
 		}
 
 	case "LocalChangeDetected", "RemoteChangeDetected":
@@ -555,6 +560,7 @@ func (s *State) RunEvents(ctx context.Context, client func() *syncthing.Client, 
 				all.Disconnected = fx.Disconnected
 			}
 			all.NewErrors = append(all.NewErrors, fx.NewErrors...)
+			all.TogglesChanged = append(all.TogglesChanged, fx.TogglesChanged...)
 		}
 		if all.Reload {
 			if err := s.Reload(ctx, c); err != nil {

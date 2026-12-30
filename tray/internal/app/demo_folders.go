@@ -16,8 +16,8 @@ import (
 //	sttray.exe --demo --show=folders --edit-folder=projects:ignores
 //
 // opens the editor of a folder on a tab (general, sharing, versions,
-// ignores, options; ":presets" after ignores also opens the ready-made
-// lists); --add-folder opens the "Add a folder" page.
+// ignores, options; ":toggles" after ignores shows the toggles, ":presets"
+// the ready-made lists); --add-folder opens the "Add a folder" page.
 
 // The demo devices are found by name, so this keeps working whatever IDs
 // demo.go gives them.
@@ -155,6 +155,29 @@ func (d *demoFolders) Ignores(ctx context.Context, id string) (syncthing.IgnoreF
 	return syncthing.IgnoreFile{Lines: append([]string(nil), d.ignores[id]...)}, nil
 }
 
+func (d *demoFolders) SaveToggles(ctx context.Context, root string, loaded syncthing.SharedIgnores, text string, force bool) error {
+	return syncthing.ErrDemo
+}
+
+func (d *demoFolders) IgnoreImpact(ctx context.Context, id string) (syncthing.IgnoreImpact, error) {
+	im := syncthing.IgnoreImpact{ImpactCount: syncthing.ImpactCount{Files: 148230, Bytes: 96 << 30}}
+	for i, g := range syncthing.ToggleGroups() {
+		c := syncthing.ImpactGroupCount{ID: g.ID, Lines: make([]syncthing.ImpactCount, len(g.Lines))}
+		c.ImpactCount = []syncthing.ImpactCount{{Files: 412, Bytes: 3 << 20}, {Files: 38116, Bytes: 1200 << 20}, {Files: 96, Bytes: 21 << 20}, {Files: 21540, Bytes: 2900 << 20}, {Files: 8204, Bytes: 6400 << 20}}[i]
+		c.Lines[0] = c.ImpactCount
+		im.Groups = append(im.Groups, c)
+	}
+	now := time.Now()
+	for _, x := range []struct {
+		path string
+		size int64
+		ago  time.Duration
+	}{{"clients/acme/orders.db", 84 << 20, 2 * time.Minute}, {"tools/time-tracker/data.sqlite", 6 << 20, 3 * time.Hour}} {
+		im.Databases = append(im.Databases, syncthing.ImpactDatabase{Path: x.path, Bytes: x.size, Modified: now.Add(-x.ago).Format(time.RFC3339)})
+	}
+	return im, nil
+}
+
 func (d *demoFolders) SetIgnores(ctx context.Context, id string, lines []string) (syncthing.IgnoreFile, error) {
 	return syncthing.IgnoreFile{}, syncthing.ErrDemo
 }
@@ -189,7 +212,14 @@ func (p *foldersPage) demoOpen(u *UI) {
 				tab = parts[1]
 			}
 			presets := len(parts) > 2 && parts[2] == "presets"
+			toggles := len(parts) > 2 && parts[2] == "toggles"
 			p.demoHook = func(e *folderEditor) {
+				if toggles {
+					e.ign.setToggle(3, true)
+					e.ign.tg.cur.SetDatabase("clients/acme/orders.db", true)
+					return
+				}
+				e.ign.tg.show = false
 				if presets {
 					e.ign.openPresets()
 					return

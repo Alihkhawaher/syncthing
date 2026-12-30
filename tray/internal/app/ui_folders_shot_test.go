@@ -30,6 +30,7 @@ func TestFolderScreenshots(t *testing.T) {
 	}{
 		{"folders.png", nil},
 		{"ignores.png", []string{"--edit-folder=projects:ignores"}},
+		{"toggles.png", []string{"--edit-folder=projects:ignores:toggles"}},
 	}
 	oldArgs := os.Args
 	defer func() { os.Args = oldArgs }()

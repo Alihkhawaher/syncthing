@@ -222,14 +222,12 @@ func expandPattern(p string) []string {
 // compileIgnoreLine checks a pattern line the way Syncthing will; the error
 // is in plain words.
 func compileIgnoreLine(l IgnoreLine, esc rune) (compiledIgnore, error) {
-	c := compiledIgnore{exclude: l.Exclude, fold: l.Fold}
+	c := compiledIgnore{exclude: l.Exclude, fold: true} // on Windows Syncthing folds the case of every pattern
 	p := normalizePattern(l.Pattern, esc)
 	if p == "" {
 		return c, errors.New("there is no pattern after the prefixes")
 	}
-	if l.Fold {
-		p = strings.ToLower(p)
-	}
+	p = strings.ToLower(p)
 	for _, g := range expandPattern(p) {
 		gl, err := glob.Compile(g, '/')
 		if err != nil {
