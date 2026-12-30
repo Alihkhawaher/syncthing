@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestExeFromCommandLine(t *testing.T) {
@@ -57,5 +58,20 @@ func TestSelfDeleteCmdFolderAbove(t *testing.T) {
 		if fileExists(project) != other || other && !fileExists(filepath.Join(project, "letter.txt")) {
 			t.Errorf("other files there: %v, folder there: %v", other, fileExists(project))
 		}
+	}
+}
+
+// A file that is open for a moment longer doesn't stop the deletion.
+func TestRemoveAllPatiently(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "logs")
+	os.MkdirAll(dir, 0o755)
+	f, err := os.Create(filepath.Join(dir, "sttray.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.AfterFunc(1200*time.Millisecond, func() { f.Close() })
+	if err := removeAllPatiently(dir); err != nil || fileExists(dir) {
+		t.Errorf("still there: %v", err)
 	}
 }

@@ -311,22 +311,61 @@ func saveInstallState(project string, st installState) error {
 // quitRunningTray asks a running sttray.exe to quit and waits for it.
 // found: there was one; err: it is still running after the wait.
 func quitRunningTray() (found bool, err error) {
+	// Its window goes a moment before the process does, which still has its
+	// log and its exe open: hold on to the process and wait for that.
+	proc := runningTrayProcess()
+	if proc != 0 {
+		defer windows.CloseHandle(proc)
+	}
 	if !askRunningToQuit() {
 		return false, nil
 	}
 	for i := 0; i < 90; i++ { // stopping Syncthing can take up to 30 s
 		time.Sleep(500 * time.Millisecond)
 		if !askRunningToQuitProbe() {
+			if proc != 0 {
+				_, _ = windows.WaitForSingleObject(proc, 15000)
+			}
 			return true, nil
 		}
 	}
 	return true, errors.New("the running " + appName + " did not quit within 45 s; quit it from its menu and run this again")
 }
 
-func askRunningToQuitProbe() bool {
+func trayWindow() windows.HWND {
 	cls, _ := windows.UTF16PtrFromString(trayClassName)
 	w, _, _ := pFindWindowW.Call(uintptr(unsafe.Pointer(cls)), 0)
-	return w != 0
+	return windows.HWND(w)
+}
+
+func askRunningToQuitProbe() bool { return trayWindow() != 0 }
+
+// runningTrayProcess is the running app's process, to wait for; 0 if none.
+func runningTrayProcess() windows.Handle {
+	w := trayWindow()
+	if w == 0 {
+		return 0
+	}
+	var pid uint32
+	if _, err := windows.GetWindowThreadProcessId(w, &pid); err != nil {
+		return 0
+	}
+	h, err := windows.OpenProcess(windows.SYNCHRONIZE, false, pid)
+	if err != nil {
+		return 0
+	}
+	return h
+}
+
+// removeAllPatiently is os.RemoveAll that tries again for a few seconds: a
+// virus scanner may have just opened a file.
+func removeAllPatiently(dir string) error {
+	err := os.RemoveAll(dir)
+	for i := 0; i < 10 && err != nil; i++ {
+		time.Sleep(500 * time.Millisecond)
+		err = os.RemoveAll(dir)
+	}
+	return err
 }
 
 func copyFile(src, dst string) error {
@@ -718,11 +757,12 @@ func uninstall(project string, purge bool) ([]string, error) {
 
 	if purge {
 		closeSetupLog() // it is in there
-		if err := os.RemoveAll(dataDirFor(project)); err != nil {
-			return out, err
+		if err := removeAllPatiently(dataDirFor(project)); err != nil {
+			out = append(out, "Warning: some settings or logs are still there: "+err.Error())
+		} else {
+			out = append(out, "Removed this PC's settings and logs (--purge).")
 		}
 		_ = os.Remove(filepath.Join(project, "local")) // only if empty: no other PC's
-		out = append(out, "Removed this PC's settings and logs (--purge).")
 	} else {
 		out = append(out, "Kept settings and logs in "+dataDirFor(project)+" (--purge removes them).")
 	}
